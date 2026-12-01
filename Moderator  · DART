@@ -48,7 +48,7 @@ Uint8List _wav(List<List<double>> notes,
             ? 0.35 * sin(2 * pi * f * 2 * t) + 0.2 * sin(2 * pi * f * 3 * t)
             : 0.18 * sin(2 * pi * f * 2 * t);
       }
-      samples.add((v * env * vol * 32767).round().clamp(-32768, 32767));
+      samples.add((v * env * vol * 32767).round().clamp(-32768, 32767).toInt());
     }
   }
   final total = samples.length;
