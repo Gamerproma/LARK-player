@@ -51,7 +51,7 @@ class StyledPlayButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final w = style.a == 6 ? size * 1.5 : size;
-    final outline = style.b == 2;
+    final outline = style.b == 2 || style.b == 6;
     return GestureDetector(
       onTap: onTap,
       child: SizedBox(
@@ -81,6 +81,18 @@ class _BtnPainter extends CustomPainter {
   final Cosmetic s;
   _BtnPainter(this.s);
 
+  Path _heartPath(Rect r) {
+    final w = r.width;
+    final h = r.height;
+    return Path()
+      ..moveTo(r.left + w * 0.5, r.top + h * 0.92)
+      ..cubicTo(r.left - w * 0.1, r.top + h * 0.5, r.left + w * 0.08,
+          r.top + h * 0.02, r.left + w * 0.5, r.top + h * 0.3)
+      ..cubicTo(r.left + w * 0.92, r.top + h * 0.02, r.left + w * 1.1,
+          r.top + h * 0.5, r.left + w * 0.5, r.top + h * 0.92)
+      ..close();
+  }
+
   Path _shape(Rect r) {
     switch (s.a) {
       case 1:
@@ -97,6 +109,12 @@ class _BtnPainter extends CustomPainter {
       case 6:
         return Path()
           ..addRRect(RRect.fromRectAndRadius(r, Radius.circular(r.height / 2)));
+      case 7:
+        return polygonPath(r.size, 5).shift(r.topLeft);
+      case 8:
+        return _heartPath(r);
+      case 9:
+        return polygonPath(r.size, 10, inner: 0.82).shift(r.topLeft);
       default:
         return Path()..addOval(r);
     }
@@ -154,6 +172,23 @@ class _BtnPainter extends CustomPainter {
       case 5:
         glow();
         canvas.drawPath(path, Paint()..shader = grad);
+        break;
+      case 6:
+        canvas.drawPath(
+          path,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = size.height * 0.1
+            ..color = c1.withAlpha(150)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+        );
+        canvas.drawPath(
+          path,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = size.height * 0.06
+            ..color = c1,
+        );
         break;
       default:
         canvas.drawPath(path, Paint()..color = c1);
@@ -215,6 +250,15 @@ class _VinylPainter extends CustomPainter {
           Color(0xFFF3F4F6),
         ]).createShader(rect);
         break;
+      case 6:
+        paint.shader = SweepGradient(
+          colors: [skin.c1, skin.c1, skin.c2, skin.c2],
+          stops: const [0.0, 0.5, 0.5, 1.0],
+        ).createShader(rect);
+        break;
+      case 7:
+      case 8:
+        break;
       default:
         paint.shader = const SweepGradient(colors: [
           Color(0xFFEF4444),
@@ -227,7 +271,20 @@ class _VinylPainter extends CustomPainter {
           Color(0xFFEF4444),
         ]).createShader(rect);
     }
-    canvas.drawCircle(c, r, paint);
+    if (skin.pattern == 7) {
+      for (var k = 0; k < 6; k++) {
+        canvas.drawCircle(
+            c, r * (1 - k * 0.16), Paint()..color = k.isEven ? skin.c1 : skin.c2);
+      }
+    } else if (skin.pattern == 8) {
+      const n = 16;
+      for (var i = 0; i < n; i++) {
+        canvas.drawArc(rect, 2 * pi * i / n, 2 * pi / n, true,
+            Paint()..color = i.isEven ? skin.c1 : skin.c2);
+      }
+    } else {
+      canvas.drawCircle(c, r, paint);
+    }
     final dark = skin.c1.computeLuminance() < 0.35;
     final groove = Paint()
       ..style = PaintingStyle.stroke
@@ -332,6 +389,58 @@ class _CornersPainter extends CustomPainter {
   bool shouldRepaint(covariant _CornersPainter old) => old.color != color;
 }
 
+class _DashPainter extends CustomPainter {
+  final Color color;
+  final double radius;
+  _DashPainter(this.color, this.radius);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round
+      ..color = color;
+    final path = Path()
+      ..addRRect(RRect.fromRectAndRadius(
+          Rect.fromLTWH(2, 2, size.width - 4, size.height - 4),
+          Radius.circular(radius)));
+    for (final m in path.computeMetrics()) {
+      var d = 0.0;
+      while (d < m.length) {
+        canvas.drawPath(m.extractPath(d, min(d + 9, m.length)), p);
+        d += 15;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashPainter old) => old.color != color;
+}
+
+class _FilmPainter extends CustomPainter {
+  final Color color;
+  _FilmPainter(this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()..color = color;
+    for (var y = 10.0; y < size.height - 10; y += 18) {
+      canvas.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromLTWH(4, y, 8, 10), const Radius.circular(2)),
+          p);
+      canvas.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromLTWH(size.width - 12, y, 8, 10), const Radius.circular(2)),
+          p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _FilmPainter old) => old.color != color;
+}
+
 class CoverFrame extends StatelessWidget {
   final Cosmetic? style;
   final double radius;
@@ -346,7 +455,7 @@ class CoverFrame extends StatelessWidget {
   /// Espacio que el marco agrega en ancho y alto (para ajustar el tamaño).
   static double extra(Cosmetic? s) {
     if (s == null) return 0;
-    const m = {0: 12.0, 1: 24.0, 2: 12.0, 3: 10.0, 4: 46.0, 5: 16.0, 6: 20.0, 7: 10.0};
+    const m = {0: 12.0, 1: 24.0, 2: 12.0, 3: 10.0, 4: 46.0, 5: 16.0, 6: 20.0, 7: 10.0, 8: 16.0, 9: 32.0, 10: 26.0, 11: 16.0};
     return m[s.a] ?? 0;
   }
 
@@ -425,6 +534,59 @@ class CoverFrame extends StatelessWidget {
               child: CustomPaint(painter: _CornersPainter(c1)),
             ),
           ],
+        );
+      case 8:
+        return Stack(
+          children: [
+            Padding(padding: const EdgeInsets.all(8), child: child),
+            Positioned.fill(
+              child: CustomPaint(painter: _DashPainter(c1, radius + 6)),
+            ),
+          ],
+        );
+      case 9:
+        return Stack(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              decoration: BoxDecoration(
+                color: c1,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: child,
+            ),
+            Positioned.fill(child: CustomPaint(painter: _FilmPainter(c2))),
+          ],
+        );
+      case 10:
+        return Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: c1,
+            borderRadius: BorderRadius.circular(radius + 10),
+            boxShadow: const [BoxShadow(blurRadius: 12, color: Colors.black38)],
+          ),
+          child: Container(
+            padding: const EdgeInsets.all(2),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(radius + 3),
+              border: Border.all(color: Colors.white.withAlpha(110), width: 1.5),
+            ),
+            child: child,
+          ),
+        );
+      case 11:
+        return Container(
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(radius + 8),
+            border: Border.all(color: c2, width: 2),
+            boxShadow: [
+              BoxShadow(color: c1.withAlpha(190), blurRadius: 24, spreadRadius: 2),
+              BoxShadow(color: c2.withAlpha(120), blurRadius: 12),
+            ],
+          ),
+          child: child,
         );
       case 6:
         return Container(
@@ -586,6 +748,82 @@ class VizPainter extends CustomPainter {
           );
         }
         break;
+      case 8:
+        final bw8 = w / n * 0.55;
+        for (var i = 0; i < n; i++) {
+          final x = (i + 0.5) * w / n;
+          final bh = h * 0.06 + h * 0.8 * _amp(i);
+          canvas.drawRRect(
+              RRect.fromRectAndRadius(
+                  Rect.fromLTWH(x - bw8 / 2, h - bh, bw8, bh),
+                  Radius.circular(bw8 / 4)),
+              p);
+          canvas.drawRRect(
+              RRect.fromRectAndRadius(
+                  Rect.fromLTWH(x - bw8 / 2, h - bh - 8, bw8, 4),
+                  const Radius.circular(2)),
+              Paint()..color = Colors.white.withAlpha(220));
+        }
+        break;
+      case 9:
+        const segs = 10;
+        final sw9 = w / n * 0.6;
+        final sh9 = h / segs;
+        for (var i = 0; i < n; i++) {
+          final x = (i + 0.5) * w / n;
+          final lit = max(1, (_amp(i) * segs).ceil());
+          for (var j = 0; j < lit; j++) {
+            canvas.drawRRect(
+              RRect.fromRectAndRadius(
+                  Rect.fromLTWH(x - sw9 / 2, h - (j + 1) * sh9 + 1.5, sw9, sh9 - 3),
+                  const Radius.circular(2)),
+              Paint()..color = Color.lerp(c1, c2, j / (segs - 1))!,
+            );
+          }
+        }
+        break;
+      case 10:
+        final kk = playing ? 1.0 : 0.1;
+        final top = <Offset>[];
+        for (var x = 0.0; x <= w; x += 4) {
+          final a = (0.55 + 0.45 * sin(x / w * 2 * pi * 3 + t * 2 * pi * 2)) *
+              (0.5 + 0.5 * sin(x / w * pi)) *
+              h *
+              0.4 *
+              kk;
+          top.add(Offset(x, h / 2 - a));
+        }
+        final mpath = Path()..moveTo(top.first.dx, top.first.dy);
+        for (final o in top.skip(1)) {
+          mpath.lineTo(o.dx, o.dy);
+        }
+        for (final o in top.reversed) {
+          mpath.lineTo(o.dx, h - o.dy);
+        }
+        mpath.close();
+        canvas.drawPath(mpath, Paint()..color = c1.withAlpha(90));
+        canvas.drawPath(
+          mpath,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.5
+            ..color = c1,
+        );
+        break;
+      case 11:
+        final cc = Offset(w / 2, h / 2);
+        final rr = min(w, h) / 2;
+        const dots = 48;
+        for (var i = 0; i < dots; i++) {
+          final ang = 2 * pi * i / dots;
+          final amp = _amp(i % n);
+          final rad = rr * 0.42 + rr * 0.4 * amp;
+          canvas.drawCircle(
+              Offset(cc.dx + cos(ang) * rad, cc.dy + sin(ang) * rad),
+              2 + amp * 4.5,
+              p);
+        }
+        break;
       default:
         final bw = w / n * 0.55;
         for (var i = 0; i < n; i++) {
@@ -654,7 +892,7 @@ class ParticlePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final w = size.width;
     final h = size.height;
-    const rising = {0, 2, 6, 7};
+    const rising = {0, 2, 6, 7, 13, 15};
     for (var i = 0; i < count; i++) {
       final r1 = _rnd(i, 1);
       final r2 = _rnd(i, 2);
@@ -727,6 +965,68 @@ class ParticlePainter extends CustomPainter {
               ..strokeCap = StrokeCap.round
               ..color = color.withAlpha((a8 * 0.8).round()),
           );
+          break;
+        case 10:
+          canvas.save();
+          canvas.translate(x, y);
+          canvas.rotate(p * 2 * pi * 1.5 + r2 * 6);
+          canvas.drawOval(
+              Rect.fromCenter(
+                  center: Offset.zero, width: 9 + r3 * 6, height: 5 + r3 * 3),
+              paint);
+          canvas.restore();
+          break;
+        case 11:
+          canvas.save();
+          canvas.translate(x, y);
+          canvas.rotate(sin(p * 2 * pi * 2 + r2 * 6) * 0.9 + r2 * 3);
+          final ls = 6 + r3 * 6;
+          canvas.drawPath(
+              Path()
+                ..moveTo(-ls, 0)
+                ..quadraticBezierTo(0, -ls * 0.7, ls, 0)
+                ..quadraticBezierTo(0, ls * 0.7, -ls, 0)
+                ..close(),
+              paint);
+          canvas.restore();
+          break;
+        case 12:
+          canvas.save();
+          canvas.translate(x, y);
+          canvas.rotate(p * 2 * pi + r2 * 6);
+          final gs = 8 + r3 * 8;
+          canvas.drawPath(
+              polygonPath(Size(gs, gs), 4).shift(Offset(-gs / 2, -gs / 2)),
+              paint);
+          canvas.drawPath(
+              polygonPath(Size(gs * 0.5, gs * 0.5), 4)
+                  .shift(Offset(-gs / 4, -gs / 4)),
+              Paint()..color = Colors.white.withAlpha((a8 * 0.6).round()));
+          canvas.restore();
+          break;
+        case 13:
+          final px = 3 + r3 * 3;
+          canvas.drawRect(
+              Rect.fromCenter(center: Offset(x, y), width: px, height: px),
+              paint);
+          break;
+        case 14:
+          final head =
+              Offset(r1 * w * 1.3 - p * w * 0.45, -h * 0.1 + p * h * 1.2);
+          final tail = Offset(head.dx + 30 + r3 * 24, head.dy - 30 - r3 * 24);
+          canvas.drawLine(
+            head,
+            tail,
+            Paint()
+              ..strokeWidth = 2
+              ..strokeCap = StrokeCap.round
+              ..color = color.withAlpha((a8 * 0.5).round()),
+          );
+          canvas.drawCircle(head, 2.2, paint);
+          break;
+        case 15:
+          canvas.drawCircle(Offset(x, y), 12 + r3 * 22,
+              Paint()..color = color.withAlpha((a8 * 0.28).round()));
           break;
         default:
           x = r1 * w;
@@ -824,6 +1124,61 @@ Widget cosTransition(Cosmetic? s, double signed, Widget child) {
           child: Opacity(opacity: 1 - 0.5 * d, child: child),
         ),
       );
+    case 4:
+      return Transform(
+        alignment: Alignment.center,
+        transform: Matrix4.identity()
+          ..setEntry(3, 2, 0.0012)
+          ..rotateX(sg * 0.9),
+        child: Transform.scale(
+          scale: 1 - 0.1 * d,
+          child: Opacity(opacity: 1 - 0.5 * d, child: child),
+        ),
+      );
+    case 5:
+      return Transform.rotate(
+        angle: sg * 0.5,
+        alignment: Alignment.bottomCenter,
+        child: Transform.scale(
+          scale: 1 - 0.12 * d,
+          child: Opacity(opacity: 1 - 0.5 * d, child: child),
+        ),
+      );
+    case 6:
+      return Transform.translate(
+        offset: Offset(0, -d * 30),
+        child: Transform.scale(
+          scale: 1 - 0.15 * d,
+          child: Opacity(opacity: 1 - 0.55 * d, child: child),
+        ),
+      );
+    case 7:
+      return Transform.translate(
+        offset: Offset(-sg * 60, 0),
+        child: Transform.scale(
+          scale: 1 - 0.2 * d,
+          child: Opacity(opacity: 1 - 0.4 * d, child: child),
+        ),
+      );
+    case 8:
+      return Transform.translate(
+        offset: Offset(-sg * 30, 0),
+        child: Transform(
+          alignment: Alignment.center,
+          transform: Matrix4.identity()
+            ..setEntry(3, 2, 0.0016)
+            ..rotateY(-sg * 1.2),
+          child: Opacity(opacity: 1 - 0.6 * d, child: child),
+        ),
+      );
+    case 9:
+      return Transform.rotate(
+        angle: sg * 1.0,
+        child: Transform.scale(
+          scale: 1 - 0.4 * d,
+          child: Opacity(opacity: 1 - 0.7 * d, child: child),
+        ),
+      );
     default:
       return Transform.translate(
         offset: Offset(0, d * 40),
@@ -917,8 +1272,14 @@ Widget cosPreview(Cosmetic c, String name) {
         Icons.zoom_in_map,
         Icons.rotate_right,
         Icons.view_carousel,
+        Icons.flip,
+        Icons.swap_calls,
+        Icons.vertical_align_top,
+        Icons.layers,
+        Icons.view_in_ar,
+        Icons.cyclone,
       ];
-      return Icon(icons[c.a.clamp(0, 3)], size: 44);
+      return Icon(icons[c.a.clamp(0, icons.length - 1)], size: 44);
     case CosCat.title:
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
