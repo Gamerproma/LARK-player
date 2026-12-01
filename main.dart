@@ -23,6 +23,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 import 'cosmetics_catalog.dart';
 import 'effects.dart';
+import 'moderator.dart';
 import 'progress.dart';
 import 'rewards_page.dart';
 
@@ -4523,6 +4524,13 @@ class SettingsPage extends StatelessWidget {
                     onSelectionChanged: (s) => ctrl.setLang(s.first),
                   ),
                 ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.admin_panel_settings_outlined),
+                title: Text(tr('Modo Moderador', 'Moderator mode')),
+                subtitle: Text(tr('Protegido con contraseña', 'Password protected')),
+                trailing: const Icon(Icons.lock_outline),
+                onTap: () => openModeratorGate(context),
               ),
               const SizedBox(height: 32),
             ],
