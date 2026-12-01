@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 
 import 'cosmetics_catalog.dart';
+import 'cosmetics_demo.dart';
 import 'effects.dart';
 import 'main.dart';
 import 'progress.dart';
@@ -134,7 +135,21 @@ class _RewardsPageState extends State<RewardsPage> {
               padding: const EdgeInsets.only(right: 8),
               child: ChoiceChip(
                 avatar: Icon(catIcon(c), size: 16),
-                label: Text(catName(c, ctrl.lang == 'es')),
+                label: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(catName(c, ctrl.lang == 'es')),
+                    const SizedBox(width: 6),
+                    GestureDetector(
+                      onTap: () => showCosDemo(
+                        context,
+                        kCosmetics.firstWhere((x) => x.cat == c),
+                        category: true,
+                      ),
+                      child: const Icon(Icons.help_outline, size: 16),
+                    ),
+                  ],
+                ),
                 selected: _filter == c,
                 onSelected: (_) => setState(() => _filter = c),
               ),
@@ -170,6 +185,18 @@ class _RewardsPageState extends State<RewardsPage> {
                     child: Center(child: cosPreview(c, nm)),
                   ),
                   if (!open) const Icon(Icons.lock_outline, size: 28),
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () => showCosDemo(context, c),
+                      child: const Padding(
+                        padding: EdgeInsets.all(4),
+                        child: Icon(Icons.help_outline, size: 20),
+                      ),
+                    ),
+                  ),
                   if (isNew)
                     Positioned(
                       top: 0,
