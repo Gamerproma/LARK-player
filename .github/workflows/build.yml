@@ -96,7 +96,19 @@ jobs:
           cp AndroidManifest.xml android/app/src/main/AndroidManifest.xml
 
       - name: Crear APK
-        run: flutter build apk --release
+        run: flutter build apk --release --target-platform android-arm,android-arm64
+
+      - name: Verificar peso (limite 150 MB)
+        run: |
+          ls -lh build/app/outputs/flutter-apk/*.apk
+          for f in build/app/outputs/flutter-apk/*.apk; do
+            size=$(stat -c%s "$f")
+            echo "$f -> $((size / 1048576)) MB"
+            if [ "$size" -gt 157286400 ]; then
+              echo "ERROR: la app pesa mas de 150 MB"
+              exit 1
+            fi
+          done
 
       - uses: actions/upload-artifact@v4
         with:
