@@ -155,6 +155,31 @@ class ProgressManager extends ChangeNotifier with WidgetsBindingObserver {
     ctrl.refreshUi();
   }
 
+  // ----- Herramientas del Modo Moderador -----
+  void unlockAll() {
+    for (final c in kCosmetics) {
+      if (unlocked.add(c.id)) fresh.add(c.id);
+    }
+    _save();
+    notifyListeners();
+    ctrl.refreshUi();
+  }
+
+  void addMinutes(int m) {
+    appSec += m * 60;
+    listenSec += m * 60;
+    _evaluate();
+    _save();
+    notifyListeners();
+  }
+
+  void unequipAll() {
+    equipped.clear();
+    _save();
+    notifyListeners();
+    ctrl.refreshUi();
+  }
+
   void markSeen() {
     if (fresh.isEmpty) return;
     fresh.clear();
