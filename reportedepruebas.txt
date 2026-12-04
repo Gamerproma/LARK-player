@@ -1,0 +1,67 @@
+== 1) Letras sincronizadas: movimiento y precisión
+  [OK]    canción 1: la línea activa nunca retrocede
+  [OK]    canción 1: la línea activa es siempre la correcta
+  [OK]    canción 1: el desplazamiento NUNCA sube y baja (0 reversas)
+  [OK]    canción 1: mayor salto por cuadro 18.3px (< 25px = suave)
+  [OK]    canción 1: el desplazamiento llega a la última línea
+  [OK]    canción 1: la línea se queda quieta mientras se canta (45/45 pasajes)
+  [OK]    canción 2: la línea activa nunca retrocede
+  [OK]    canción 2: la línea activa es siempre la correcta
+  [OK]    canción 2: el desplazamiento NUNCA sube y baja (0 reversas)
+  [OK]    canción 2: mayor salto por cuadro 10.6px (< 25px = suave)
+  [OK]    canción 2: el desplazamiento llega a la última línea
+  [OK]    canción 2: la línea se queda quieta mientras se canta (43/43 pasajes)
+  [OK]    canción 3: la línea activa nunca retrocede
+  [OK]    canción 3: la línea activa es siempre la correcta
+  [OK]    canción 3: el desplazamiento NUNCA sube y baja (0 reversas)
+  [OK]    canción 3: mayor salto por cuadro 10.7px (< 25px = suave)
+  [OK]    canción 3: el desplazamiento llega a la última línea
+  [OK]    canción 3: la línea se queda quieta mientras se canta (41/41 pasajes)
+== 1b) Letras: adelantar/retroceder la canción
+  [OK]    tras adelantar o retroceder, la letra salta a su lugar de inmediato
+  [OK]    reproduciendo a 1.5x también es continuo
+== 1c) Letras: el diseño no cambia de altura al resaltar
+  [OK]    el estilo resaltado solo cambia el COLOR (no el tamaño ni el peso)
+  [OK]    las líneas se miden una vez y se usan como altura fija
+  [OK]    la posición se lee en cada cuadro (Ticker) y no cada 200 ms
+  [OK]    no se usa ensureVisible (causa del vaivén anterior)
+== 2) Lector de letras (.lrc)
+  [OK]    lee tiempos y descarta etiquetas [ar:] [ti:]
+  [OK]    varias marcas en una línea (coros repetidos)
+  [OK]    etiqueta [offset:+500] adelanta la letra 0.5 s
+  [OK]    formato [mm:ss:xx]
+  [OK]    quita marcas por palabra <mm:ss.xx>
+  [OK]    letra sin tiempos se reconoce como no sincronizada
+  [OK]    ordena las líneas por tiempo
+== 3) Limpieza de títulos para buscar la letra
+  [OK]    'Bad Bunny - Dákiti (Official Video)'            -> ('Bad Bunny', 'Dákiti')
+  [OK]    '01 - Blinding Lights'                           -> ('The Weeknd', 'Blinding Lights')
+  [FALLA] 'Shakira ft. Bizarrap - Session 53'              -> ('', 'Shakira')  esperado ('Shakira', 'Session 53')
+  [OK]    'Despacito [Video Oficial] HD'                   -> ('Luis Fonsi', 'Despacito')
+  [OK]    'Video Games'                                    -> ('Lana Del Rey', 'Video Games')
+  [OK]    '21 Guns'                                        -> ('Green Day', '21 Guns')
+  [OK]    '1999'                                           -> ('Prince', '1999')
+  [OK]    'Rauw Alejandro - Todo de Ti (Lyric Video)'      -> ('Rauw Alejandro', 'Todo de Ti')
+  [OK]    'Coldplay - Yellow'                              -> ('Coldplay', 'Yellow')
+  [OK]    '05. Hotel California (Remastered)'              -> ('Eagles', 'Hotel California')
+  [OK]    'Imagine Dragons - Believer lyrics'              -> ('Imagine Dragons', 'Believer')
+== 4) Elegir la versión correcta de la letra (por duración)
+  [OK]    elige la versión de estudio (duración más parecida)
+  [OK]    en búsqueda estricta rechaza una letra de otra versión (200 s de diferencia)
+  [OK]    en búsqueda abierta la acepta pero avisa la diferencia
+  [OK]    si no hay sincronizada usa la de texto simple
+  [OK]    si la canción no tiene duración conocida acepta la primera
+== 5) Visualizador real: de la FFT de Android a 24 barras
+  [FALLA] tono de   100 Hz enciende la banda  3 (se encendió [2, 3, 4])  pico 3
+  [OK]    tono de   440 Hz enciende la banda  9 (se encendió [9])
+  [OK]    tono de  1000 Hz enciende la banda 12 (se encendió [12, 13])
+  [OK]    tono de  3000 Hz enciende la banda 17 (se encendió [17])
+  [OK]    tono de  8000 Hz enciende la banda 21 (se encendió [21])
+  [OK]    tono de 12000 Hz enciende la banda 23 (se encendió [23])
+  [OK]    en silencio todas las barras valen 0
+  [OK]    con ruido de todas las frecuencias se mueven todas las barras
+  [OK]    agudos y graves con la misma fuerza dan niveles parecidos (compensación)
+  [OK]    funciona también con audio a 48 kHz
+  [OK]    las barras suben rápido (>90% en 5 cuadros) y bajan despacio (>45% aún después de 5)
+
+RESULTADO: 56 pruebas correctas, 2 con falla
