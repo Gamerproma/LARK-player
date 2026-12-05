@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import 'cosmetics_catalog.dart';
+import 'fonts.dart';
 import 'main.dart';
 
 String fmtTime(num seconds) {
@@ -42,6 +43,10 @@ class ProgressManager extends ChangeNotifier with WidgetsBindingObserver {
     final eq = jsonDecode(p.getString('px_equipped') ?? '{}') as Map<String, dynamic>;
     eq.forEach((k, v) => equipped[k] = v as String);
     _evaluate(silent: true);
+    final ff = of(CosCat.font);
+    if (ff != null) {
+      AppFonts.ensure(ff.id.substring(4)).then((_) => ctrl.refreshUi());
+    }
     WidgetsBinding.instance.addObserver(this);
     _last = DateTime.now();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
@@ -142,6 +147,9 @@ class ProgressManager extends ChangeNotifier with WidgetsBindingObserver {
   void equip(Cosmetic c) {
     if (!unlocked.contains(c.id)) return;
     equipped[c.cat.name] = c.id;
+    if (c.cat == CosCat.font) {
+      AppFonts.ensure(c.id.substring(4)).then((_) => ctrl.refreshUi());
+    }
     fresh.remove(c.id);
     _save();
     notifyListeners();
@@ -207,6 +215,12 @@ class ProgressManager extends ChangeNotifier with WidgetsBindingObserver {
   Cosmetic? get theme => of(CosCat.theme);
   Cosmetic? get transition => of(CosCat.transition);
   Cosmetic? get title => of(CosCat.title);
+  Cosmetic? get font => of(CosCat.font);
+  String? get fontFamily {
+    final f = font;
+    return f == null ? null : AppFonts.familyIfLoaded(f.id.substring(4));
+  }
+
   Color? get themeColor => theme == null ? null : Color(theme!.c1);
 }
 
