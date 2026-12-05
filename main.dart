@@ -22,10 +22,16 @@ import 'package:video_player/video_player.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import 'cosmetics_catalog.dart';
+import 'ambient.dart';
 import 'effects.dart';
+import 'fonts.dart';
+import 'lyrics_auto.dart';
+import 'lyrics_view.dart';
 import 'moderator.dart';
 import 'progress.dart';
+import 'real_viz.dart';
 import 'rewards_page.dart';
+import 'wallpapers.dart';
 
 late PlayMusicHandler audioHandler;
 final navKey = GlobalKey<NavigatorState>();
@@ -38,7 +44,9 @@ void openRewards() {
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await ctrl.init();
+  await AppFonts.init();
   await progress.init();
+  await lyricsAuto.init();
   audioHandler = await AudioService.init(
     builder: () => PlayMusicHandler(ctrl.player, ctrl.artForItem),
     config: AudioServiceConfig(
@@ -213,6 +221,7 @@ class Track {
   final String uri;
   final int durationMs;
   final int addedMs;
+  final bool isAmbient; // sonido para dormir (no es una canción tuya)
   const Track({
     required this.id,
     required this.msId,
@@ -223,6 +232,7 @@ class Track {
     required this.uri,
     required this.durationMs,
     required this.addedMs,
+    this.isAmbient = false,
   });
   String get folder {
     final i = path.lastIndexOf(RegExp(r'[\\/]'));
@@ -379,6 +389,8 @@ class Controller extends ChangeNotifier {
   String sortMode = 'az';
   double dynIntensity = 0.75;
   bool remoteArtOn = true;
+  String? animBg; // video elegido como fondo animado
+  bool _ambient = false;
   final Map<int, String> remoteById = {};
   final Set<String> _remoteMiss = {};
   int bgDim = 40;
@@ -407,6 +419,7 @@ class Controller extends ChangeNotifier {
     sortMode = prefs.getString('sort') ?? 'az';
     dynIntensity = prefs.getDouble('dynIntensity') ?? 0.75;
     remoteArtOn = prefs.getBool('remoteArt') ?? true;
+    animBg = prefs.getString('animBg');
     bgDim = prefs.getInt('bgDim') ?? 40;
     notifBannerHidden = prefs.getBool('notifBanner') ?? false;
     final st = prefs.getString('sites');
@@ -445,9 +458,11 @@ class Controller extends ChangeNotifier {
 
     player.currentIndexStream.listen((i) {
       if (i != null && i < queue.length) {
-        final k = '${queue[i].id}';
-        plays[k] = (plays[k] ?? 0) + 1;
-        prefs.setString('plays', jsonEncode(plays));
+        if (!queue[i].isAmbient) {
+          final k = '${queue[i].id}';
+          plays[k] = (plays[k] ?? 0) + 1;
+          prefs.setString('plays', jsonEncode(plays));
+        }
         _updateCover();
       }
       notifyListeners();
@@ -512,6 +527,7 @@ class Controller extends ChangeNotifier {
   /// Carátula para la notificación: 1) la del archivo, 2) una de internet,
   /// 3) el logo de la app. Siempre devuelve una imagen si es posible.
   Future<String?> artForItem(MediaItem item) async {
+    if (item.artist == tr('Sonidos para dormir', 'Sleep sounds')) return logoArtFile();
     final id = item.extras?['msId'];
     if (id is int) {
       final p = await artFile(id);
@@ -806,7 +822,7 @@ class Controller extends ChangeNotifier {
   }
 
   // ----- Reproducción -----
-  Future<void> playList(List<Track> list, int index) async {
+  Future<void> playList(List<Track> list, int index, {bool ambient = false}) async {
     if (list.isEmpty) return;
     queue = List.of(list);
     audioHandler.begin(queue
@@ -819,13 +835,24 @@ class Controller extends ChangeNotifier {
               extras: {'msId': t.msId},
             ))
         .toList(), index);
-    final sources = queue.map((t) => AudioSource.uri(Uri.parse(t.uri))).toList();
+    final sources = queue
+        .map((t) => t.uri.startsWith('asset:///')
+            ? AudioSource.asset(t.path)
+            : AudioSource.uri(Uri.parse(t.uri)))
+        .toList();
     try {
       await player.setAudioSource(
         ConcatenatingAudioSource(children: sources),
         initialIndex: index,
       );
       await player.setSpeed(speed);
+      if (ambient) {
+        await player.setLoopMode(LoopMode.one); // el sonido se repite sin parar
+      } else if (_ambient) {
+        await player.setLoopMode(
+            LoopMode.values[(prefs.getInt('loop') ?? 0).clamp(0, 2).toInt()]);
+      }
+      _ambient = ambient;
       player.play();
       _restoreEq();
     } catch (_) {}
@@ -885,8 +912,15 @@ class Controller extends ChangeNotifier {
     sleepEnd = null;
     if (minutes != null) {
       sleepEnd = DateTime.now().add(Duration(minutes: minutes));
-      _sleep = Timer(Duration(minutes: minutes), () {
-        player.pause();
+      _sleep = Timer(Duration(minutes: minutes), () async {
+        // apagado suave: baja el volumen poco a poco y luego pausa
+        final v0 = player.volume;
+        for (var i = 9; i >= 0; i--) {
+          await player.setVolume(v0 * i / 10);
+          await Future<void>.delayed(const Duration(milliseconds: 600));
+        }
+        await player.pause();
+        await player.setVolume(v0);
         sleepEnd = null;
         notifyListeners();
       });
@@ -1083,12 +1117,46 @@ class Controller extends ChangeNotifier {
     }
     bgPath = dest;
     await prefs.setString('bg', dest);
+    animBg = null;
+    await prefs.remove('animBg');
     notifyListeners();
   }
 
   Future<void> clearBackground() async {
     bgPath = null;
+    animBg = null;
     await prefs.remove('bg');
+    await prefs.remove('animBg');
+    notifyListeners();
+  }
+
+  /// Usa uno de los fondos HD incluidos en la app.
+  Future<void> setBackgroundFromAsset(String asset) async {
+    final data = await rootBundle.load(asset);
+    final dir = await getApplicationDocumentsDirectory();
+    final dest = '${dir.path}/fondo_${DateTime.now().millisecondsSinceEpoch}.jpg';
+    await File(dest).writeAsBytes(
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+        flush: true);
+    if (bgPath != null) {
+      try {
+        File(bgPath!).deleteSync();
+      } catch (_) {}
+    }
+    bgPath = dest;
+    await prefs.setString('bg', dest);
+    animBg = null;
+    await prefs.remove('animBg');
+    notifyListeners();
+  }
+
+  void setAnimBg(String? f) {
+    animBg = f;
+    if (f == null) {
+      prefs.remove('animBg');
+    } else {
+      prefs.setString('animBg', f);
+    }
     notifyListeners();
   }
 
@@ -1159,52 +1227,12 @@ class Controller extends ChangeNotifier {
     await prefs.remove('lyrdiff_${t.id}');
   }
 
-  /// Busca en lrclib y elige la versión cuya duración se parece más a la canción
-  /// (una versión distinta es la causa más común de letras desfasadas).
-  Future<MapEntry<String, int>?> _fetchOnline(Track t) async {
-    final client = HttpClient();
-    try {
-      final params = <String, String>{'track_name': t.title};
-      if (t.artist != tr('Desconocido', 'Unknown') &&
-          t.artist != tr('Descargas', 'Downloads')) {
-        params['artist_name'] = t.artist;
-      }
-      final dur = t.durationMs > 0
-          ? t.durationMs
-          : (current?.id == t.id ? (player.duration?.inMilliseconds ?? 0) : 0);
-      final u = Uri.https('lrclib.net', '/api/search', params);
-      final req = await client.getUrl(u);
-      req.headers.set('User-Agent', 'PlayMusic/5.0');
-      final res = await req.close().timeout(const Duration(seconds: 15));
-      if (res.statusCode != 200) return null;
-      final body = await res.transform(utf8.decoder).join();
-      final data = jsonDecode(body);
-      if (data is! List || data.isEmpty) return null;
-      MapEntry<String, int>? best;
-      var bestDiff = 1 << 30;
-      for (final item in data) {
-        final s = item['syncedLyrics'];
-        if (s is! String || s.trim().isEmpty) continue;
-        final d = item['duration'];
-        final dm = d is num ? (d * 1000).round() : 0;
-        final known = dur > 0 && dm > 0;
-        final diff = known ? (dm - dur).abs() : 0;
-        if (diff < bestDiff) {
-          bestDiff = diff;
-          best = MapEntry(s, known ? diff : -1);
-        }
-      }
-      if (best != null) return best;
-      for (final item in data) {
-        final p = item['plainLyrics'];
-        if (p is String && p.trim().isNotEmpty) return MapEntry(p, -1);
-      }
-      return null;
-    } catch (_) {
-      return null;
-    } finally {
-      client.close();
-    }
+  /// La búsqueda en línea vive en lyrics_auto.dart (limpia el título y usa la duración).
+  Future<MapEntry<String, int>?> _fetchOnline(Track t) {
+    final dur = t.durationMs > 0
+        ? t.durationMs
+        : (current?.id == t.id ? (player.duration?.inMilliseconds ?? 0) : 0);
+    return findLyricsOnline(t, dur);
   }
 }
 
@@ -1217,6 +1245,7 @@ ThemeData buildTheme(Brightness b) {
   final seed = progress.themeColor ?? ctrl.glow ?? accents[ctrl.accent];
   return ThemeData(
     useMaterial3: true,
+    fontFamily: progress.fontFamily,
     colorScheme: ColorScheme.fromSeed(seedColor: seed, brightness: b),
   );
 }
@@ -1273,7 +1302,13 @@ class _RootState extends State<Root> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    ctrl.loadSongs().then((_) => ctrl.checkNotifications(ask: true));
+    ctrl.loadSongs().then((_) {
+      ctrl.checkNotifications(ask: true);
+      // las letras de toda la biblioteca se buscan en segundo plano
+      Future<void>.delayed(const Duration(seconds: 8), () {
+        if (lyricsAuto.enabled) lyricsAuto.start();
+      });
+    });
   }
 
   @override
@@ -1290,6 +1325,15 @@ class _RootState extends State<Root> with WidgetsBindingObserver {
   /// Capa de fondo: si hay foto propia, SOLO se le pone una capa oscura
   /// semitransparente (ajustable). El color dinámico no la tapa.
   Widget _background(ColorScheme cs) {
+    if (ctrl.animBg != null) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          AnimBackground(file: ctrl.animBg!),
+          Container(color: Colors.black.withAlpha((ctrl.bgDim * 2.55).round())),
+        ],
+      );
+    }
     if (ctrl.bgPath != null) {
       return Stack(
         fit: StackFit.expand,
@@ -1329,7 +1373,7 @@ class _RootState extends State<Root> with WidgetsBindingObserver {
       builder: (context, _) {
         if (ctrl.loading && ctrl.all.isEmpty) return const SplashScreen();
         final cs = Theme.of(context).colorScheme;
-        final hasBg = ctrl.bgPath != null;
+        final hasBg = ctrl.bgPath != null || ctrl.animBg != null;
         return Theme(
           // Con foto de fondo se usa el tema oscuro para que el texto se lea bien
           data: hasBg ? buildTheme(Brightness.dark) : Theme.of(context),
@@ -2991,408 +3035,6 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
 }
 
 // ===========================================================================
-// LETRAS SINCRONIZADAS (precisas, con ajuste fino y respaldo sin tiempos)
-// ===========================================================================
-class LyricsView extends StatefulWidget {
-  final Track track;
-  const LyricsView(this.track, {super.key});
-  @override
-  State<LyricsView> createState() => _LyricsViewState();
-}
-
-class _LyricsViewState extends State<LyricsView> {
-  Lyrics? _lyr;
-  bool _loading = true;
-  bool _searching = false;
-  bool _follow = true;
-  int _offset = 0; // ms; positivo = la letra aparece antes
-  List<GlobalKey> _keys = [];
-  final ValueNotifier<int> _active = ValueNotifier<int>(-1);
-  final ScrollController _sc = ScrollController();
-  StreamSubscription<Duration>? _sub;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-    // posición cada 40-80 ms (la normal solo avisa cada 200 ms)
-    _sub = ctrl.player
-        .createPositionStream(
-          minPeriod: const Duration(milliseconds: 40),
-          maxPeriod: const Duration(milliseconds: 80),
-        )
-        .listen(_onPos);
-  }
-
-  @override
-  void didUpdateWidget(LyricsView old) {
-    super.didUpdateWidget(old);
-    if (old.track.id != widget.track.id) {
-      _loading = true;
-      _lyr = null;
-      _active.value = -1;
-      _load();
-    }
-  }
-
-  @override
-  void dispose() {
-    _sub?.cancel();
-    _active.dispose();
-    _sc.dispose();
-    super.dispose();
-  }
-
-  Future<void> _load() async {
-    final t = widget.track;
-    final l = await ctrl.loadLyrics(t);
-    if (!mounted || widget.track.id != t.id) return;
-    _apply(l);
-  }
-
-  void _apply(Lyrics? l) {
-    setState(() {
-      _lyr = l;
-      _loading = false;
-      _active.value = -1;
-      _keys = l == null ? [] : List.generate(l.lines.length, (_) => GlobalKey());
-      _offset = ctrl.lyricOffset(widget.track.id);
-      _follow = true;
-    });
-  }
-
-  int _indexFor(Duration pos) {
-    final l = _lyr;
-    if (l == null || !l.synced) return -1;
-    final t = pos.inMilliseconds + _offset;
-    var lo = 0;
-    var hi = l.lines.length - 1;
-    var ans = -1;
-    while (lo <= hi) {
-      final mid = (lo + hi) >> 1;
-      if (l.lines[mid].time.inMilliseconds <= t) {
-        ans = mid;
-        lo = mid + 1;
-      } else {
-        hi = mid - 1;
-      }
-    }
-    return ans;
-  }
-
-  void _onPos(Duration pos) {
-    final l = _lyr;
-    if (!mounted || l == null) return;
-    if (l.synced) {
-      final i = _indexFor(pos);
-      if (i != _active.value) {
-        _active.value = i;
-        if (_follow) _scrollTo(i);
-      }
-    } else if (_follow && _sc.hasClients) {
-      final dur = ctrl.player.duration?.inMilliseconds ?? 0;
-      if (dur > 0) {
-        final f = (pos.inMilliseconds / dur).clamp(0.0, 1.0).toDouble();
-        _sc.jumpTo(f * _sc.position.maxScrollExtent);
-      }
-    }
-  }
-
-  void _scrollTo(int i) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || i < 0 || i >= _keys.length) return;
-      final c = _keys[i].currentContext;
-      if (c == null) return;
-      Scrollable.ensureVisible(
-        c,
-        alignment: 0.4,
-        duration: const Duration(milliseconds: 350),
-        curve: Curves.easeOutCubic,
-      );
-    });
-  }
-
-  void _bump(int d) {
-    setState(() => _offset += d);
-    ctrl.setLyricOffset(widget.track.id, _offset);
-    final i = _indexFor(ctrl.player.position);
-    _active.value = i;
-    if (_follow) _scrollTo(i);
-  }
-
-  Future<void> _online() async {
-    setState(() => _searching = true);
-    final t = widget.track;
-    final l = await ctrl.loadLyrics(t, forceOnline: true);
-    if (!mounted || widget.track.id != t.id) return;
-    setState(() => _searching = false);
-    if (l == null) {
-      snack(context, tr('No encontré letra para esta canción.',
-          'No lyrics found for this song.'));
-      return;
-    }
-    _apply(l);
-  }
-
-  Future<void> _paste() async {
-    final t = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(tr('Pegar letra', 'Paste lyrics')),
-        content: TextField(
-          controller: t,
-          maxLines: 10,
-          decoration: InputDecoration(
-            hintText: tr('Texto simple o formato .lrc con tiempos [00:12.50]',
-                'Plain text or .lrc format with times [00:12.50]'),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(tr('Cancelar', 'Cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(tr('Guardar', 'Save')),
-          ),
-        ],
-      ),
-    );
-    if (ok == true && t.text.trim().isNotEmpty) {
-      await ctrl.saveLyrics(widget.track, t.text);
-      final l = await ctrl.loadLyrics(widget.track);
-      if (mounted) _apply(l);
-    }
-  }
-
-  Widget _empty() {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(tr('No hay letra guardada para esta canción.',
-              'No lyrics saved for this song.')),
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            onPressed: _searching ? null : _online,
-            icon: _searching
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.cloud_download),
-            label: Text(tr('Buscar en internet', 'Search online')),
-          ),
-          TextButton(
-            onPressed: _paste,
-            child: Text(tr('Pegar letra manualmente', 'Paste lyrics')),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _followButton() {
-    return Positioned(
-      right: 8,
-      bottom: 8,
-      child: FloatingActionButton.small(
-        onPressed: () {
-          setState(() => _follow = true);
-          _scrollTo(_active.value);
-        },
-        child: const Icon(Icons.my_location),
-      ),
-    );
-  }
-
-  Widget _synced(Lyrics l) {
-    return LayoutBuilder(
-      builder: (context, box) {
-        final cs = Theme.of(context).colorScheme;
-        return NotificationListener<UserScrollNotification>(
-          onNotification: (n) {
-            if (n.direction != ScrollDirection.idle && _follow) {
-              setState(() => _follow = false);
-            }
-            return false;
-          },
-          child: Stack(
-            children: [
-              SingleChildScrollView(
-                controller: _sc,
-                padding: EdgeInsets.symmetric(
-                    vertical: box.maxHeight * 0.4, horizontal: 8),
-                child: ValueListenableBuilder<int>(
-                  valueListenable: _active,
-                  builder: (context, active, _) => Column(
-                    children: [
-                      for (var i = 0; i < l.lines.length; i++)
-                        GestureDetector(
-                          onTap: () => ctrl.player.seek(Duration(
-                              milliseconds:
-                                  max(0, l.lines[i].time.inMilliseconds - _offset))),
-                          child: Container(
-                            key: _keys[i],
-                            width: double.infinity,
-                            alignment: Alignment.center,
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            child: AnimatedDefaultTextStyle(
-                              duration: const Duration(milliseconds: 250),
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: i == active ? 22 : 17,
-                                fontWeight: i == active
-                                    ? FontWeight.bold
-                                    : FontWeight.normal,
-                                color: i == active
-                                    ? cs.primary
-                                    : cs.onSurface.withAlpha(i < active ? 110 : 160),
-                              ),
-                              child: Text(l.lines[i].text.isEmpty
-                                  ? '♪'
-                                  : l.lines[i].text),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              if (!_follow) _followButton(),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _plain(Lyrics l) {
-    return NotificationListener<UserScrollNotification>(
-      onNotification: (n) {
-        if (n.direction != ScrollDirection.idle && _follow) {
-          setState(() => _follow = false);
-        }
-        return false;
-      },
-      child: Stack(
-        children: [
-          ListView(
-            controller: _sc,
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Text(
-                  tr('Letra sin tiempos: se desplaza según el avance de la canción.',
-                      'Lyrics without timestamps: they scroll with the song progress.'),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 12),
-                ),
-              ),
-              for (final line in l.lines)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Text(line.text,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 18)),
-                ),
-            ],
-          ),
-          if (!_follow) _followButton(),
-        ],
-      ),
-    );
-  }
-
-  Widget _offsetBar() {
-    final s = _offset / 1000;
-    final label = '${s >= 0 ? '+' : ''}${s.toStringAsFixed(1)} s';
-    return Column(
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            IconButton(
-              tooltip: tr('Retrasar 0.5 s', 'Delay 0.5 s'),
-              icon: const Icon(Icons.keyboard_double_arrow_left),
-              onPressed: () => _bump(-500),
-            ),
-            IconButton(
-              tooltip: tr('Retrasar 0.1 s', 'Delay 0.1 s'),
-              icon: const Icon(Icons.chevron_left),
-              onPressed: () => _bump(-100),
-            ),
-            GestureDetector(
-              onLongPress: () => _bump(-_offset),
-              child: Text(label,
-                  style: const TextStyle(fontWeight: FontWeight.bold)),
-            ),
-            IconButton(
-              tooltip: tr('Adelantar 0.1 s', 'Advance 0.1 s'),
-              icon: const Icon(Icons.chevron_right),
-              onPressed: () => _bump(100),
-            ),
-            IconButton(
-              tooltip: tr('Adelantar 0.5 s', 'Advance 0.5 s'),
-              icon: const Icon(Icons.keyboard_double_arrow_right),
-              onPressed: () => _bump(500),
-            ),
-            IconButton(
-              tooltip: tr('Buscar otra letra', 'Find another lyric'),
-              icon: const Icon(Icons.cloud_download_outlined),
-              onPressed: _searching ? null : _online,
-            ),
-            IconButton(
-              tooltip: tr('Pegar letra', 'Paste lyrics'),
-              icon: const Icon(Icons.edit_note),
-              onPressed: _paste,
-            ),
-          ],
-        ),
-        Text(
-          tr('Si la letra llega tarde, adelántala (+). Mantén pulsado el valor para reiniciar.',
-              'If lyrics come late, advance them (+). Long-press the value to reset.'),
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 11),
-        ),
-      ],
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_loading) return const MusicLoader();
-    final l = _lyr;
-    if (l == null) return _empty();
-    return Column(
-      children: [
-        if (l.diffMs > 3000)
-          Container(
-            width: double.infinity,
-            margin: const EdgeInsets.only(bottom: 6),
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.errorContainer.withAlpha(160),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Text(
-              tr('Esta letra es de una versión que dura ~${(l.diffMs / 1000).round()} s distinto. Ajusta con las flechas o busca otra.',
-                  'These lyrics are from a version that differs by ~${(l.diffMs / 1000).round()} s. Adjust with the arrows or find another.'),
-              style: const TextStyle(fontSize: 12),
-            ),
-          ),
-        Expanded(child: l.synced ? _synced(l) : _plain(l)),
-        if (l.synced) _offsetBar(),
-      ],
-    );
-  }
-}
-
-// ===========================================================================
 // ECUALIZADOR PROFESIONAL
 // ===========================================================================
 class _CurvePainter extends CustomPainter {
@@ -3739,7 +3381,7 @@ class _EqualizerPageState extends State<EqualizerPage> {
 }
 
 // ===========================================================================
-// VISUALIZADOR (animación que se mueve con la música; el estilo es un cosmético)
+// VISUALIZADOR (analiza el sonido real; el estilo es un cosmético)
 // ===========================================================================
 class VisualizerPage extends StatefulWidget {
   const VisualizerPage({super.key});
@@ -3754,9 +3396,52 @@ class _VisualizerPageState extends State<VisualizerPage>
         ..repeat();
 
   @override
+  void initState() {
+    super.initState();
+    realViz.start();
+  }
+
+  @override
   void dispose() {
+    realViz.stop();
     _c.dispose();
     super.dispose();
+  }
+
+  Widget _status() {
+    return ListenableBuilder(
+      listenable: realViz,
+      builder: (context, _) {
+        if (realViz.active) {
+          return Text(
+            tr('Analizando el sonido en tiempo real', 'Analyzing the sound in real time'),
+            style: const TextStyle(fontSize: 12),
+          );
+        }
+        final denied = realViz.status == 'permiso';
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Column(
+            children: [
+              Text(
+                denied
+                    ? tr('Para analizar el sonido real, Android pide el permiso de micrófono. La app no graba nada.',
+                        'To analyze the real sound, Android asks for the microphone permission. The app records nothing.')
+                    : tr('Visualizador animado (en este teléfono no se pudo analizar el sonido).',
+                        'Animated visualizer (the sound could not be analyzed on this phone).'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 12),
+              ),
+              if (denied)
+                TextButton(
+                  onPressed: realViz.start,
+                  child: Text(tr('Dar permiso', 'Grant permission')),
+                ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   @override
@@ -3784,21 +3469,26 @@ class _VisualizerPageState extends State<VisualizerPage>
                   padding: const EdgeInsets.all(16),
                   child: RepaintBoundary(
                     child: AnimatedBuilder(
-                      animation: _c,
-                      builder: (context, _) => CustomPaint(
-                        size: Size.infinite,
-                        painter: VizPainter(
-                          style: st?.a ?? 0,
-                          t: _c.value,
-                          playing: playing,
-                          c1: c1,
-                          c2: c2,
-                        ),
-                      ),
+                      animation: Listenable.merge([_c, realViz]),
+                      builder: (context, _) {
+                        realViz.step(playing: playing);
+                        return CustomPaint(
+                          size: Size.infinite,
+                          painter: VizPainter(
+                            style: st?.a ?? 0,
+                            t: _c.value,
+                            playing: playing,
+                            c1: c1,
+                            c2: c2,
+                            levels: realViz.active ? realViz.display : null,
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ),
               ),
+              _status(),
               const PlayPauseButton(size: 64),
               const SizedBox(height: 24),
             ],
@@ -4349,6 +4039,16 @@ class SettingsPage extends StatelessWidget {
                     : '${tr('Se detiene a las', 'Stops at')} ${TimeOfDay.fromDateTime(ctrl.sleepEnd!).format(context)}'),
                 onTap: () => showSleepDialog(context),
               ),
+              ListTile(
+                leading: const Icon(Icons.bedtime_outlined),
+                title: Text(tr('Sonidos para dormir', 'Sleep sounds')),
+                subtitle: Text(tr('Lluvia, mar, fogata, bosque…', 'Rain, ocean, campfire, forest…')),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const SleepSoundsPage()),
+                ),
+              ),
               _section(context, tr('Apariencia', 'Appearance')),
               SwitchListTile(
                 title: Text(tr('Colores según la carátula',
@@ -4417,12 +4117,30 @@ class SettingsPage extends StatelessWidget {
                 ),
               ),
               ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: Text(tr('Fondos HD de Play Music', 'Play Music HD wallpapers')),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const WallpaperGalleryPage()),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.movie_filter_outlined),
+                title: Text(tr('Fondos animados', 'Animated backgrounds')),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const AnimatedBgPage()),
+                ),
+              ),
+              ListTile(
                 leading: const Icon(Icons.wallpaper),
                 title: Text(tr('Elegir fondo de la galería',
                     'Choose background from gallery')),
                 onTap: ctrl.pickBackground,
               ),
-              if (ctrl.bgPath != null) ...[
+              if (ctrl.bgPath != null || ctrl.animBg != null) ...[
                 ListTile(
                   leading: const Icon(Icons.hide_image),
                   title: Text(tr('Quitar fondo', 'Remove background')),
@@ -4451,6 +4169,8 @@ class SettingsPage extends StatelessWidget {
                   ),
                 ),
               ],
+              _section(context, tr('Letras', 'Lyrics')),
+              const LyricsAutoTile(),
               _section(context, tr('Biblioteca', 'Library')),
               ListTile(
                 leading: const Icon(Icons.visibility_off),
