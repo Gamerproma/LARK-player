@@ -8,6 +8,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import 'cosmetics_catalog.dart';
+import 'fonts.dart';
 
 Path polygonPath(Size s, int sides,
     {double rotation = -pi / 2, double inner = 1.0}) {
@@ -624,16 +625,23 @@ class VizPainter extends CustomPainter {
   final bool playing;
   final Color c1;
   final Color c2;
+  final List<double>? levels; // niveles reales del sonido (si hay)
   VizPainter({
     required this.style,
     required this.t,
     required this.playing,
     required this.c1,
     required this.c2,
+    this.levels,
   });
 
-  double _amp(int i) =>
-      playing ? 0.5 + 0.5 * sin(t * 2 * pi * (1 + i % 3) + i * 0.7) : 0.06;
+  double _amp(int i) {
+    final lv = levels;
+    if (lv != null && lv.isNotEmpty) {
+      return playing ? 0.04 + 0.96 * lv[i % lv.length] : 0.04;
+    }
+    return playing ? 0.5 + 0.5 * sin(t * 2 * pi * (1 + i % 3) + i * 0.7) : 0.06;
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1280,6 +1288,20 @@ Widget cosPreview(Cosmetic c, String name) {
         Icons.cyclone,
       ];
       return Icon(icons[c.a.clamp(0, icons.length - 1)], size: 44);
+    case CosCat.font:
+      return FutureBuilder<String?>(
+        future: AppFonts.ensure(c.id.substring(4)),
+        builder: (context, s) => Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Aa', style: TextStyle(fontFamily: s.data, fontSize: 38)),
+            Text(name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontFamily: s.data, fontSize: 13)),
+          ],
+        ),
+      );
     case CosCat.title:
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
