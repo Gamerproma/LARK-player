@@ -146,7 +146,7 @@ def clean_title(s):
     x = re.sub(r'[\(\[\{][^\)\]\}]*[\)\]\}]', ' ', x)
     x = re.sub(r'\b(official\s+(music\s+)?(video|audio|lyric\s+video|visualizer)|video\s+oficial|audio\s+oficial|lyrics?\s+video|video\s+lyrics?|letra\s+oficial|with\s+lyrics|remaster(ed)?)\b', ' ', x, flags=re.I)
     x = re.sub(r'\b(lyrics?|letra|hd|hq|4k)\s*$', ' ', x, flags=re.I)
-    x = re.sub(r'\b(feat\.?|ft\.?|featuring)\b.*$', ' ', x, flags=re.I)
+    x = re.sub(r'\b(feat\.?|ft\.?|featuring)\b[^\-–—]*', ' ', x, flags=re.I)
     x = re.sub(r'^\s*\d{1,3}\s*[.\-_)]+\s*', ' ', x)
     return re.sub(r'\s+', ' ', x.replace('_', ' ')).strip()
 
@@ -212,15 +212,27 @@ r = pick([{'syncedLyrics': 'SIN_DURACION'}], 0, strict=True)
 check("si la canción no tiene duración conocida acepta la primera", r and r[0] == 'SIN_DURACION', r)
 
 # ---------------------------------------------------------------- 5) visualizador real
+def band_layout(n, hz, bands=24, fmin=45.0, fmax=14000.0):
+    """Casilleros (bins) de cada barra, igual que fftToBands en Dart."""
+    half = n // 2; top = min(fmax, hz / 2 * 0.98); kprev = 1; lay = []
+    for b in range(bands):
+        f1 = fmin * (top / fmin) ** ((b + 1) / bands)
+        k0 = max(1, min(half - 1, kprev)); k1 = math.ceil(f1 * n / hz)
+        if k1 < k0 + 1: k1 = k0 + 1
+        if k1 > half: k1 = half
+        if k0 >= k1: lay.append(None); continue
+        kprev = k1; lay.append((k0, k1))
+    return lay
+
 def fft_to_bands(fft, rate_mhz, bands=24, fmin=45.0, fmax=14000.0):
     n = len(fft); hz = rate_mhz / 1000.0; half = n // 2
     s8 = lambda v: v - 256 if v > 127 else v
     mags = [0.0] * half
     for k in range(1, half): mags[k] = math.hypot(s8(fft[2 * k]), s8(fft[2 * k + 1]))
-    top = min(fmax, hz / 2 * 0.98); out = []
-    for b in range(bands):
-        f0 = fmin * (top / fmin) ** (b / bands); f1 = fmin * (top / fmin) ** ((b + 1) / bands)
-        k0 = max(1, min(half - 1, int(math.floor(f0 * n / hz)))); k1 = max(k0 + 1, min(half, int(math.ceil(f1 * n / hz))))
+    out = []
+    for b, rng in enumerate(band_layout(n, hz, bands, fmin, fmax)):
+        if rng is None: out.append(out[-1] if out else 0.0); continue
+        k0, k1 = rng
         seg = mags[k0:k1]; avg = sum(seg) / len(seg); pk = max(seg); m = 0.6 * pk + 0.4 * avg
         lvl = (20 * math.log10(m + 1)) / 40.0; lvl *= 0.85 + 0.55 * b / (bands - 1)
         out.append(min(1.0, max(0.0, (lvl - 0.10) / 0.90)))
@@ -233,12 +245,18 @@ def tone(freq, n=1024, rate=44100.0, amp=100):
 
 print("== 5) Visualizador real: de la FFT de Android a 24 barras")
 RATE = 44100000
-edges = lambda b: 45.0 * (min(14000, 44100 / 2 * .98) / 45.0) ** (b / 24)
+lay = band_layout(1024, 44100.0)
+check("las 24 barras tienen casilleros propios y sin repetir", all(x is not None for x in lay) and all(lay[i][1] <= lay[i + 1][0] for i in range(23)), lay)
+check("la última barra llega hasta ~14 kHz", lay[-1][1] * 44100 / 1024 >= 13500, lay[-1])
+def banda_de(k): return next(b for b, r in enumerate(lay) if r[0] <= k < r[1])
 for f in (100, 440, 1000, 3000, 8000, 12000):
     out = fft_to_bands(tone(f), RATE)
+    k = round(f * 1024 / 44100)
     lit = [i for i, v in enumerate(out) if v > 0.05]; peak = max(range(24), key=lambda i: out[i])
-    esperado = next(b for b in range(24) if edges(b) <= f < edges(b + 1))
-    check(f"tono de {f:5d} Hz enciende la banda {esperado:2d} (se encendió {lit})", peak == esperado and len(lit) <= 2, f"pico {peak}")
+    esperado = banda_de(k)
+    check(f"tono de {f:5d} Hz enciende SOLO la barra {esperado:2d} (se encendió {lit})", peak == esperado and lit == [esperado], f"pico {peak}")
+orden = [max(range(24), key=lambda i: fft_to_bands(tone(f), RATE)[i]) for f in (100, 300, 600, 1200, 2500, 5000, 10000)]
+check("al subir la frecuencia el pico se mueve hacia barras más altas", orden == sorted(orden) and len(set(orden)) == len(orden), orden)
 silencio = fft_to_bands(bytes(1024), RATE)
 check("en silencio todas las barras valen 0", max(silencio) == 0.0, silencio)
 random.seed(3)
