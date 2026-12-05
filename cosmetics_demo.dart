@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 
 import 'cosmetics_catalog.dart';
 import 'effects.dart';
+import 'fonts.dart';
 import 'main.dart';
 import 'progress.dart';
 
@@ -32,6 +33,16 @@ class CosDemo extends StatefulWidget {
 }
 
 class _CosDemoState extends State<CosDemo> with SingleTickerProviderStateMixin {
+  Future<String?>? _fontFut;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.c.cat == CosCat.font) {
+      _fontFut = AppFonts.ensure(widget.c.id.substring(4));
+    }
+  }
+
   late final AnimationController _c =
       AnimationController(vsync: this, duration: const Duration(seconds: 8))
         ..repeat();
@@ -65,6 +76,9 @@ class _CosDemoState extends State<CosDemo> with SingleTickerProviderStateMixin {
       case CosCat.transition:
         return tr('Cambia cómo se desliza la carátula al pasar de una canción a otra.',
             'Changes how the cover slides when you move between songs.');
+      case CosCat.font:
+        return tr('Cambia la letra de TODA la app (menús, títulos, listas y letras de canciones).',
+            'Changes the font of the WHOLE app (menus, titles, lists and song lyrics).');
       case CosCat.title:
         return tr('Muestra tu título debajo de "Play Music" en Ajustes y en la tienda.',
             'Shows your title under "Play Music" in Settings and in the store.');
@@ -229,6 +243,33 @@ class _CosDemoState extends State<CosDemo> with SingleTickerProviderStateMixin {
                     child: cosTransition(on ? c : null, page - i, _cover(80)),
                   ),
               ],
+            );
+          },
+        );
+      case CosCat.font:
+        return FutureBuilder<String?>(
+          future: _fontFut,
+          builder: (context, s) {
+            final fam = on ? s.data : null;
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('Play Music',
+                      style: TextStyle(fontFamily: fam, fontSize: 30)),
+                  const SizedBox(height: 6),
+                  Text(tr('Tu música. Sin anuncios.', 'Your music. No ads.'),
+                      style: TextStyle(fontFamily: fam, fontSize: 15)),
+                  if (on && s.connectionState == ConnectionState.done && s.data == null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        tr('(fuente no incluida en esta versión)', '(font not included in this build)'),
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                    ),
+                ],
+              ),
             );
           },
         );
