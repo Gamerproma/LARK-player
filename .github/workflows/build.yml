@@ -11,21 +11,46 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Revisar que esten todos los archivos
+      - name: Usar el paquete ZIP y revisar los archivos
         run: |
+          # 1) Si subiste el ZIP, sus archivos reemplazan a los sueltos (con los nombres y versiones correctos)
+          usados=0
+          for z in *.zip; do
+            [ -f "$z" ] || continue
+            echo "Usando el paquete: $z"
+            unzip -o "$z"
+            usados=1
+          done
+          if [ "$usados" -eq 0 ]; then
+            echo "No hay ZIP en el repositorio; se usan los archivos sueltos."
+          fi
+
+          # 2) Arregla nombres mal escritos (sin guion bajo o con mayusculas distintas)
+          requeridos="main.dart effects.dart progress.dart rewards_page.dart cosmetics_catalog.dart cosmetics_demo.dart moderator.dart fonts.dart real_viz.dart lyrics_auto.dart lyrics_view.dart ambient.dart wallpapers.dart MainActivity.kt make_assets.py AndroidManifest.xml"
           faltan=0
-          for f in main.dart effects.dart progress.dart rewards_page.dart cosmetics_catalog.dart cosmetics_demo.dart moderator.dart fonts.dart real_viz.dart lyrics_auto.dart lyrics_view.dart ambient.dart wallpapers.dart MainActivity.kt make_assets.py AndroidManifest.xml; do
+          for f in $requeridos; do
             if [ ! -f "$f" ]; then
-              echo "FALTA (o esta mal escrito el nombre): $f"
+              want=$(echo "$f" | tr -d '_' | tr 'A-Z' 'a-z')
+              for g in *; do
+                [ -f "$g" ] || continue
+                have=$(echo "$g" | tr -d '_' | tr 'A-Z' 'a-z')
+                if [ "$have" = "$want" ]; then
+                  cp "$g" "$f"
+                  echo "Arreglado: '$g' se usa como '$f'"
+                  break
+                fi
+              done
+            fi
+            if [ ! -f "$f" ]; then
+              echo "FALTA: $f"
               faltan=1
             fi
           done
-          echo "Archivos .dart encontrados en la raiz:"
-          ls *.dart
           if [ "$faltan" -eq 1 ]; then
-            echo "ERROR: sube los archivos que faltan con ESE nombre exacto (minusculas, sin espacios)."
+            echo "ERROR: faltan archivos. Sube el ZIP play_music_v7_archivos.zip tal cual (sin descomprimir) a la raiz del repositorio."
             exit 1
           fi
+          echo "Todos los archivos estan."
 
       - uses: actions/setup-java@v4
         with:
@@ -153,7 +178,7 @@ jobs:
 
       - name: Copiar mis archivos
         run: |
-          cp *.dart lib/
+          cp main.dart effects.dart progress.dart rewards_page.dart cosmetics_catalog.dart cosmetics_demo.dart moderator.dart fonts.dart real_viz.dart lyrics_auto.dart lyrics_view.dart ambient.dart wallpapers.dart lib/
           cp AndroidManifest.xml android/app/src/main/AndroidManifest.xml
           find android/app/src/main -name 'MainActivity.*' -delete
           mkdir -p android/app/src/main/kotlin/com/mimusica/mi_musica
