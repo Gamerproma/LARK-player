@@ -36,7 +36,7 @@
 == 3) Limpieza de títulos para buscar la letra
   [OK]    'Bad Bunny - Dákiti (Official Video)'            -> ('Bad Bunny', 'Dákiti')
   [OK]    '01 - Blinding Lights'                           -> ('The Weeknd', 'Blinding Lights')
-  [FALLA] 'Shakira ft. Bizarrap - Session 53'              -> ('', 'Shakira')  esperado ('Shakira', 'Session 53')
+  [OK]    'Shakira ft. Bizarrap - Session 53'              -> ('Shakira', 'Session 53')
   [OK]    'Despacito [Video Oficial] HD'                   -> ('Luis Fonsi', 'Despacito')
   [OK]    'Video Games'                                    -> ('Lana Del Rey', 'Video Games')
   [OK]    '21 Guns'                                        -> ('Green Day', '21 Guns')
@@ -52,16 +52,19 @@
   [OK]    si no hay sincronizada usa la de texto simple
   [OK]    si la canción no tiene duración conocida acepta la primera
 == 5) Visualizador real: de la FFT de Android a 24 barras
-  [FALLA] tono de   100 Hz enciende la banda  3 (se encendió [2, 3, 4])  pico 3
-  [OK]    tono de   440 Hz enciende la banda  9 (se encendió [9])
-  [OK]    tono de  1000 Hz enciende la banda 12 (se encendió [12, 13])
-  [OK]    tono de  3000 Hz enciende la banda 17 (se encendió [17])
-  [OK]    tono de  8000 Hz enciende la banda 21 (se encendió [21])
-  [OK]    tono de 12000 Hz enciende la banda 23 (se encendió [23])
+  [OK]    las 24 barras tienen casilleros propios y sin repetir
+  [OK]    la última barra llega hasta ~14 kHz
+  [OK]    tono de   100 Hz enciende SOLO la barra  1 (se encendió [1])
+  [OK]    tono de   440 Hz enciende SOLO la barra  9 (se encendió [9])
+  [OK]    tono de  1000 Hz enciende SOLO la barra 12 (se encendió [12])
+  [OK]    tono de  3000 Hz enciende SOLO la barra 17 (se encendió [17])
+  [OK]    tono de  8000 Hz enciende SOLO la barra 21 (se encendió [21])
+  [OK]    tono de 12000 Hz enciende SOLO la barra 23 (se encendió [23])
+  [OK]    al subir la frecuencia el pico se mueve hacia barras más altas
   [OK]    en silencio todas las barras valen 0
   [OK]    con ruido de todas las frecuencias se mueven todas las barras
   [OK]    agudos y graves con la misma fuerza dan niveles parecidos (compensación)
   [OK]    funciona también con audio a 48 kHz
   [OK]    las barras suben rápido (>90% en 5 cuadros) y bajan despacio (>45% aún después de 5)
 
-RESULTADO: 56 pruebas correctas, 2 con falla
+RESULTADO: 61 pruebas correctas, 0 con falla
