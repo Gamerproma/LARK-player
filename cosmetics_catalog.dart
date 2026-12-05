@@ -4,7 +4,7 @@
 // ===========================================================================
 import 'package:flutter/material.dart';
 
-enum CosCat { button, vinyl, frame, viz, particles, theme, transition, title }
+enum CosCat { button, vinyl, frame, viz, particles, theme, transition, title, font }
 
 String catName(CosCat c, bool es) {
   switch (c) {
@@ -24,6 +24,8 @@ String catName(CosCat c, bool es) {
       return es ? 'Transiciones del carrusel' : 'Carousel transitions';
     case CosCat.title:
       return es ? 'Títulos de perfil' : 'Profile titles';
+    case CosCat.font:
+      return es ? 'Tipografías' : 'Fonts';
   }
 }
 
@@ -45,6 +47,8 @@ IconData catIcon(CosCat c) {
       return Icons.view_carousel_outlined;
     case CosCat.title:
       return Icons.military_tech_outlined;
+    case CosCat.font:
+      return Icons.text_fields;
   }
 }
 
@@ -75,7 +79,7 @@ class Cosmetic {
   });
 }
 
-/// Los 150 elementos, ordenados por categoría y por tiempo de desbloqueo.
+/// Los 165 elementos, ordenados por categoría y por tiempo de desbloqueo.
 /// Tiempos desde 2 minutos hasta 150 horas (9000 min). Todo se dibuja con código
 /// (sin imágenes ni audio), por eso la colección casi no pesa.
 const List<Cosmetic> kCosmetics = [
@@ -244,5 +248,22 @@ const List<Cosmetic> kCosmetics = [
   Cosmetic('ttl_11', CosCat.title, 'Inmortal del Beat', 'Beat Immortal', 4500, false, c1: 0xFFf87171),
   Cosmetic('ttl_6', CosCat.title, 'Maestro de Play Music', 'Play Music Master', 6000, false, c1: 0xFFA78BFA),
   Cosmetic('ttl_12', CosCat.title, 'Leyenda Eterna', 'Eternal Legend', 9000, false, c1: 0xFFfde047),
+
+  // ---- Tipografías (15) · tiempo en la app ----
+  Cosmetic('fnt_pacifico', CosCat.font, 'Pacifico', 'Pacifico', 8, false),
+  Cosmetic('fnt_lobster', CosCat.font, 'Lobster', 'Lobster', 30, false),
+  Cosmetic('fnt_bebas', CosCat.font, 'Bebas Neue', 'Bebas Neue', 65, false),
+  Cosmetic('fnt_marker', CosCat.font, 'Permanent Marker', 'Permanent Marker', 120, false),
+  Cosmetic('fnt_righteous', CosCat.font, 'Righteous', 'Righteous', 200, false),
+  Cosmetic('fnt_anton', CosCat.font, 'Anton', 'Anton', 320, false),
+  Cosmetic('fnt_pixel', CosCat.font, 'Press Start 2P', 'Press Start 2P', 480, false),
+  Cosmetic('fnt_monoton', CosCat.font, 'Monoton', 'Monoton', 700, false),
+  Cosmetic('fnt_bangers', CosCat.font, 'Bangers', 'Bangers', 1000, false),
+  Cosmetic('fnt_audiowide', CosCat.font, 'Audiowide', 'Audiowide', 1400, false),
+  Cosmetic('fnt_satisfy', CosCat.font, 'Satisfy', 'Satisfy', 1900, false),
+  Cosmetic('fnt_abril', CosCat.font, 'Abril Fatface', 'Abril Fatface', 2500, false),
+  Cosmetic('fnt_russo', CosCat.font, 'Russo One', 'Russo One', 3300, false),
+  Cosmetic('fnt_shadows', CosCat.font, 'Shadows Into Light', 'Shadows Into Light', 4200, false),
+  Cosmetic('fnt_lilita', CosCat.font, 'Lilita One', 'Lilita One', 5500, false),
 
 ];
