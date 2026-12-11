@@ -1,0 +1,52 @@
+== Sílabas
+  [OK]    'corazón' = 2 sílabas aprox. (o-a-ó agrupadas)
+  [OK]    frase de 4 palabras >= 4
+  [OK]    texto vacío cuenta 1
+== Tramos donde se canta (canciones simuladas)
+  [OK]    canción 1: detecta tramos de voz (40) y empieza cerca de la 1.ª línea
+  [OK]    canción 1: error medio 0.17 s (máx 2.1 s) con perfil aprendido
+  [OK]    canción 1: las líneas quedan en orden creciente
+  [OK]    canción 2: detecta tramos de voz (40) y empieza cerca de la 1.ª línea
+  [OK]    canción 2: error medio 1.24 s (máx 11.8 s) con perfil aprendido
+  [OK]    canción 2: las líneas quedan en orden creciente
+  [OK]    canción 3: detecta tramos de voz (40) y empieza cerca de la 1.ª línea
+  [OK]    canción 3: error medio 1.05 s (máx 10.4 s) con perfil aprendido
+  [OK]    canción 3: las líneas quedan en orden creciente
+  [OK]    canción 4: detecta tramos de voz (37) y empieza cerca de la 1.ª línea
+  [OK]    canción 4: error medio 0.09 s (máx 0.3 s) con perfil aprendido
+  [OK]    canción 4: las líneas quedan en orden creciente
+  [OK]    canción 5: detecta tramos de voz (39) y empieza cerca de la 1.ª línea
+  [OK]    canción 5: error medio 0.58 s (máx 2.6 s) con perfil aprendido
+  [OK]    canción 5: las líneas quedan en orden creciente
+  [OK]    canción 6: detecta tramos de voz (40) y empieza cerca de la 1.ª línea
+  [OK]    canción 6: error medio 1.16 s (máx 12.0 s) con perfil aprendido
+  [OK]    canción 6: las líneas quedan en orden creciente
+  [OK]    canción 7: detecta tramos de voz (39) y empieza cerca de la 1.ª línea
+  [OK]    canción 7: error medio 0.15 s (máx 1.5 s) con perfil aprendido
+  [OK]    canción 7: las líneas quedan en orden creciente
+  [OK]    canción 8: detecta tramos de voz (35) y empieza cerca de la 1.ª línea
+  [OK]    canción 8: error medio 0.39 s (máx 2.0 s) con perfil aprendido
+  [OK]    canción 8: las líneas quedan en orden creciente
+   promedio general: 0.60 s de error medio
+== Comparación: reparto simple (2 toques) vs con perfil aprendido
+  [OK]    con perfil aprendido es más preciso que el reparto simple en 8/8 canciones (el solo instrumental del medio lo rompe)
+== Condiciones difíciles
+  [OK]    con instrumentos muy fuertes el error medio máximo es 2.9 s (se espera peor; se avisa al usuario)
+   (error medio peor caso: 2.85 s)
+  [OK]    perfil vacío no rompe nada
+  [OK]    perfil casi vacío no rompe nada
+== Archivo .lrc generado
+  [OK]    formato [mm:ss.xx] correcto
+== Modo de dos toques
+  [OK]    reparte entre el primer y el último toque, en orden
+== Zonas de energía del sonido (graves / voz / agudos)
+  [OK]    tono de 100 Hz se nota sobre todo en la zona de graves
+  [FALLA] tono de 1000 Hz se nota sobre todo en la zona de voz  [0.0, 0.18736162150416977, 0.0]
+  [FALLA] tono de 8000 Hz se nota sobre todo en la zona de agudos  [0.0, 0.0, 0.08877553690736208]
+  [OK]    en silencio las 3 zonas valen 0
+== Luz de karaoke: cuánto dura cada línea
+  [OK]    la luz de una línea nunca se pasa al inicio de la siguiente
+  [FALLA] con lo aprendido la luz termina más cerca de donde acaba la voz (0.74 s de error vs 0.18 s estimando por letras)  (0.740423076923077, 0.1814198717948718)
+  [OK]    el avance de la luz va de 0 a 1 sin retroceder
+
+RESULTADO: 37 pruebas correctas, 3 con falla
