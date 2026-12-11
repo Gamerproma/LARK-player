@@ -66,5 +66,12 @@
   [OK]    agudos y graves con la misma fuerza dan niveles parecidos (compensación)
   [OK]    funciona también con audio a 48 kHz
   [OK]    las barras suben rápido (>90% en 5 cuadros) y bajan despacio (>45% aún después de 5)
+== 6) Letras nuevas: luz de color y pantalla de sincronizar (revisión del código)
+  [OK]    la luz solo cambia color y sombra (no tamaño ni peso, así nada tiembla)
+  [OK]    la luz solo se dibuja en la línea activa
+  [OK]    la sugerencia de repetir la canción está en la letra sin tiempos
+  [OK]    al repetir la canción NO se pausa (se usa play sin esperar)
+  [OK]    hay opción de deshacer una marca sin detener la canción
+  [OK]    el visualizador ya no pide permiso por sorpresa
 
-RESULTADO: 61 pruebas correctas, 0 con falla
+RESULTADO: 67 pruebas correctas, 0 con falla
