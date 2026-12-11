@@ -26,7 +26,7 @@ jobs:
           fi
 
           # 2) Arregla nombres mal escritos (sin guion bajo o con mayusculas distintas)
-          requeridos="main.dart effects.dart progress.dart rewards_page.dart cosmetics_catalog.dart cosmetics_demo.dart moderator.dart fonts.dart real_viz.dart lyrics_auto.dart lyrics_view.dart ambient.dart wallpapers.dart MainActivity.kt make_assets.py AndroidManifest.xml"
+          requeridos="main.dart effects.dart progress.dart rewards_page.dart cosmetics_catalog.dart cosmetics_demo.dart moderator.dart fonts.dart real_viz.dart lyrics_auto.dart lyrics_view.dart lyrics_sync.dart song_profile.dart ambient.dart wallpapers.dart MainActivity.kt make_assets.py AndroidManifest.xml"
           faltan=0
           for f in $requeridos; do
             if [ ! -f "$f" ]; then
@@ -47,7 +47,7 @@ jobs:
             fi
           done
           if [ "$faltan" -eq 1 ]; then
-            echo "ERROR: faltan archivos. Sube el ZIP play_music_v7_archivos.zip tal cual (sin descomprimir) a la raiz del repositorio."
+            echo "ERROR: faltan archivos. Sube el ZIP play_music_v8_archivos.zip tal cual (sin descomprimir) a la raiz del repositorio."
             exit 1
           fi
           echo "Todos los archivos estan."
@@ -75,7 +75,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: assets
-          key: assets-v7-${{ hashFiles('make_assets.py') }}
+          key: assets-v8-${{ hashFiles('make_assets.py') }}
 
       - name: Crear fondos, videos animados, sonidos y fuentes (solo la primera vez)
         if: steps.assetcache.outputs.cache-hit != 'true'
@@ -86,7 +86,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: assets
-          key: assets-v7-${{ hashFiles('make_assets.py') }}
+          key: assets-v8-${{ hashFiles('make_assets.py') }}
 
       - name: Completar las fuentes que falten
         run: python3 make_assets.py --only fonts
@@ -178,7 +178,7 @@ jobs:
 
       - name: Copiar mis archivos
         run: |
-          cp main.dart effects.dart progress.dart rewards_page.dart cosmetics_catalog.dart cosmetics_demo.dart moderator.dart fonts.dart real_viz.dart lyrics_auto.dart lyrics_view.dart ambient.dart wallpapers.dart lib/
+          cp main.dart effects.dart progress.dart rewards_page.dart cosmetics_catalog.dart cosmetics_demo.dart moderator.dart fonts.dart real_viz.dart lyrics_auto.dart lyrics_view.dart lyrics_sync.dart song_profile.dart ambient.dart wallpapers.dart lib/
           cp AndroidManifest.xml android/app/src/main/AndroidManifest.xml
           find android/app/src/main -name 'MainActivity.*' -delete
           mkdir -p android/app/src/main/kotlin/com/mimusica/mi_musica
