@@ -24,13 +24,18 @@ class Guess {
 
 String cleanTitle(String s) {
   var x = s;
+  // (entre paréntesis), [entre corchetes] y {entre llaves}
   x = x.replaceAll(RegExp(r'[\(\[\{][^\)\]\}]*[\)\]\}]'), ' ');
+  // frases de YouTube; no se quitan palabras sueltas para no dañar títulos como "Video Games"
   x = x.replaceAll(
-      RegExp(r'\b(official|oficial|video|audio|lyrics|lyric|letra|hd|hq|4k|remastered|remaster|visualizer)\b',
+      RegExp(
+          r'\b(official\s+(music\s+)?(video|audio|lyric\s+video|visualizer)|video\s+oficial|audio\s+oficial|lyrics?\s+video|video\s+lyrics?|letra\s+oficial|with\s+lyrics|remaster(ed)?)\b',
           caseSensitive: false),
       ' ');
-  x = x.replaceAll(RegExp(r'\b(feat\.?|ft\.?|featuring)\b.*$', caseSensitive: false), ' ');
-  x = x.replaceAll(RegExp(r'^\s*\d{1,3}[\s.\-_)]+'), ' ');
+  x = x.replaceAll(RegExp(r'\b(lyrics?|letra|hd|hq|4k)\s*$', caseSensitive: false), ' ');
+  x = x.replaceAll(RegExp(r'\b(feat\.?|ft\.?|featuring)\b[^\-–—]*', caseSensitive: false), ' ');
+  // numeración de pista: "01 - ", "05. ", "3) " (no toca títulos como "21 Guns" o "1999")
+  x = x.replaceAll(RegExp(r'^\s*\d{1,3}\s*[.\-_)]+\s*'), ' ');
   x = x.replaceAll('_', ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
   return x;
 }
