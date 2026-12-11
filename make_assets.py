@@ -505,6 +505,201 @@ def frame_marble(t, st):
     return grad(v, st["cols"]) * .95
 
 
+
+# ---------------------------------------------------------------------------
+# 8 ANIMACIONES NUEVAS
+# ---------------------------------------------------------------------------
+def _bg(cols, k=1.0):
+    y = np.linspace(0, 1, VH, dtype=np.float32)[:, None] * np.ones((1, VW), np.float32)
+    return grad(y, [tuple(int(v * 0.35 * k) for v in cols[0]), tuple(int(v * 0.6 * k) for v in cols[1])])
+
+
+def init_warp(seed, cols):
+    rng = np.random.default_rng(seed)
+    n = 260
+    return {"cols": cols, "th": rng.random(n) * TAU, "z0": rng.random(n), "sp": rng.integers(1, 3, n),
+            "c": rng.integers(2, 4, n), "bg": _bg(cols, .8)}
+
+
+def frame_warp(t, st):
+    c = st["cols"]
+    img = Image.fromarray((st["bg"] * 255).astype(np.uint8))
+    dr = ImageDraw.Draw(img)
+    cx, cy, R = VW / 2, VH / 2, VH * .62
+    for i in range(len(st["th"])):
+        z = (st["z0"][i] + t * st["sp"][i]) % 1.0
+        r1 = R * z ** 2.4
+        r0 = R * max(0.0, z - 0.06 * (0.3 + z * 2.2)) ** 2.4
+        ct, sn = math.cos(st["th"][i]), math.sin(st["th"][i])
+        col = tuple(int(min(255, v * (0.4 + z))) for v in c[int(st["c"][i])])
+        dr.line([(cx + ct * r0, cy + sn * r0), (cx + ct * r1, cy + sn * r1)], fill=col, width=1 + int(z * 4))
+    glow = img.filter(ImageFilter.GaussianBlur(3))
+    return np.clip(np.asarray(img, np.float32) / 255 + np.asarray(glow, np.float32) / 255 * .8, 0, 1)
+
+
+def init_kaleido(seed, cols):
+    x, y = coords(VW, VH)
+    dx, dy = (x - .5) * VW / VH, y - .5
+    r = np.sqrt(dx * dx + dy * dy)
+    th = np.arctan2(dy, dx)
+    tp = np.abs(((th % (math.pi / 3)) - math.pi / 6))
+    return {"r": r, "tp": tp, "cols": cols}
+
+
+def frame_kaleido(t, st):
+    a = TAU * t
+    r, tp = st["r"], st["tp"]
+    v = .5 + .5 * np.sin(r * 22 - a + 2.2 * np.sin(tp * 9 + a))
+    w = .5 + .5 * np.sin(tp * 14 + r * 9 + a)
+    return grad(np.clip(v * .7 + w * .5 - .1, 0, 1), st["cols"]) * np.clip(1.25 - r * .8, .3, 1)[..., None]
+
+
+def init_matrix(seed, cols):
+    rng = np.random.default_rng(seed)
+    cell = 16
+    rows, ncol = VH // cell, VW // cell
+    return {"cols": cols, "cell": cell, "rows": rows, "ncol": ncol,
+            "ph": rng.random(ncol), "sp": rng.integers(1, 4, ncol), "ln": rng.integers(10, 30, ncol),
+            "hash": rng.random((rows, ncol)).astype(np.float32),
+            "mask": np.kron(np.ones((rows, ncol), np.float32), np.pad(np.ones((cell - 4, cell - 4), np.float32), 2))[:VH, :VW]}
+
+
+def frame_matrix(t, st):
+    rows, ncol, ln = st["rows"], st["ncol"], st["ln"]
+    r = np.arange(rows, dtype=np.float32)[:, None]
+    head = ((st["ph"][None, :] + t * st["sp"][None, :]) % 1.0) * (rows + ln[None, :])
+    d = head - r
+    inten = np.where((d >= 0) & (d < ln[None, :]), 1 - d / ln[None, :], 0.0)
+    flick = .55 + .45 * np.sin(TAU * (t * 2 + st["hash"] * 7))
+    lvl = inten * flick
+    lvl = np.where(d.astype(np.int32) == 0, 1.2, lvl)  # la cabeza brilla
+    big = np.kron(lvl, np.ones((st["cell"], st["cell"], 1), np.float32)[..., 0])[:VH, :VW]
+    big = np.clip(big, 0, 1.3) * st["mask"]
+    img = grad(np.clip(big, 0, 1), [(0, 8, 4), st["cols"][1], st["cols"][2], (230, 255, 240)])
+    return np.clip(img, 0, 1)
+
+
+def init_eqbars(seed, cols):
+    rng = np.random.default_rng(seed)
+    n = 26
+    x, y = coords(VW, VH)
+    return {"cols": cols, "n": n, "k": rng.integers(1, 4, n), "ph": rng.random(n) * TAU,
+            "x": x, "y": y, "bg": _bg(cols, .9)}
+
+
+def frame_eqbars(t, st):
+    n, c = st["n"], st["cols"]
+    x, y = st["x"], st["y"]
+    img = st["bg"].copy()
+    base = .62
+    slot = (x * n)
+    idx = np.clip(slot.astype(np.int32), 0, n - 1)
+    inside = (slot - idx) > .18
+    inside &= (slot - idx) < .82
+    h = .12 + .5 * (.5 + .5 * np.sin(TAU * st["k"] * t + st["ph"])) ** 1.4
+    hh = h[idx]
+    up = (y < base) & (y > base - hh) & inside
+    refl = (y >= base + .01) & (y < base + .01 + hh * .45) & inside
+    colr = grad(np.clip((base - y) / .6, 0, 1), [c[1], c[2], c[3]])
+    img = np.where(up[..., None], colr, img)
+    img = np.where(refl[..., None], colr * .28, img)
+    return np.clip(img, 0, 1)
+
+
+def init_fog(seed, cols):
+    layers = [periodic_x(fbm(VW, VH, seed + i, 4, 2 + i)) for i in range(3)]
+    return {"cols": cols, "layers": layers, "bg": _bg(cols, 1.0)}
+
+
+def frame_fog(t, st):
+    c = st["cols"]
+    acc = np.zeros((VH, VW), np.float32)
+    for i, L in enumerate(st["layers"]):
+        off = int(t * VW * (i + 1))
+        acc += np.roll(L, -off, axis=1) * (.5 + .25 * i)
+    acc /= 1.9
+    v = np.clip((acc - .3) * 1.8, 0, 1)
+    return np.clip(st["bg"] + grad(v, [c[1], c[2], c[3]]) * v[..., None] * .75, 0, 1)
+
+
+def init_snow(seed, cols):
+    rng = np.random.default_rng(seed)
+    layers = []
+    for cnt, size, sp in ((90, 2.0, 1), (60, 3.5, 2), (34, 6.0, 3)):
+        layers.append({"x": rng.random(cnt) * VW, "y0": rng.random(cnt), "r": size * rng.uniform(.7, 1.3, cnt),
+                       "sp": sp, "k": rng.integers(1, 3, cnt), "ph": rng.random(cnt) * TAU})
+    return {"cols": cols, "layers": layers, "bg": _bg(cols, 1.1)}
+
+
+def frame_snow(t, st):
+    base = Image.fromarray((st["bg"] * 255).astype(np.uint8))
+    for L in st["layers"]:
+        layer = Image.new("RGBA", (VW, VH), (0, 0, 0, 0))
+        dr = ImageDraw.Draw(layer)
+        for i in range(len(L["x"])):
+            y = ((L["y0"][i] + t * L["sp"]) % 1.0) * (VH + 40) - 20
+            x = L["x"][i] + math.sin(TAU * (t * L["k"][i]) + L["ph"][i]) * 18
+            r = L["r"][i]
+            dr.ellipse([x - r, y - r, x + r, y + r], fill=(255, 255, 255, 200))
+        if L["sp"] == 3:
+            layer = layer.filter(ImageFilter.GaussianBlur(2))
+        base.paste(layer, (0, 0), layer)
+    return np.asarray(base, np.float32) / 255
+
+
+def init_lanterns(seed, cols):
+    rng = np.random.default_rng(seed)
+    n = 16
+    return {"cols": cols, "x": rng.random(n) * VW, "y0": rng.random(n), "r": rng.uniform(.05, .11, n) * VW,
+            "k": rng.integers(1, 4, n), "ph": rng.random(n) * TAU, "bg": _bg(cols, .7)}
+
+
+def frame_lanterns(t, st):
+    c = st["cols"]
+    layer = Image.new("RGBA", (VW, VH), (0, 0, 0, 0))
+    dr = ImageDraw.Draw(layer, "RGBA")
+    for i in range(len(st["x"])):
+        y = ((st["y0"][i] - t * 1.15) % 1.15) * VH - .08 * VH   # una vuelta exacta por bucle
+        fl = .75 + .25 * math.sin(TAU * st["k"][i] * t + st["ph"][i])
+        r = st["r"][i]
+        x = st["x"][i] + math.sin(TAU * t + st["ph"][i]) * 14
+        col = c[2 + i % 2]
+        dr.ellipse([x - r * 1.9, y - r * 1.9, x + r * 1.9, y + r * 1.9], fill=tuple(col) + (int(40 * fl),))
+        dr.ellipse([x - r, y - r * 1.25, x + r, y + r * 1.25], fill=tuple(col) + (int(150 * fl),))
+        dr.ellipse([x - r * .45, y - r * .6, x + r * .45, y + r * .6], fill=(255, 250, 225, int(230 * fl)))
+    layer = layer.filter(ImageFilter.GaussianBlur(7))
+    a = np.asarray(layer, np.float32) / 255
+    return np.clip(st["bg"] * (1 - a[..., 3:4]) + a[..., :3] * a[..., 3:4] * 1.3 + a[..., :3] * .25, 0, 1)
+
+
+def init_hex(seed, cols):
+    s = 46.0
+    yy, xx = np.mgrid[0:VH, 0:VW].astype(np.float32)
+    q = (math.sqrt(3) / 3 * xx - yy / 3) / s
+    r = (2.0 / 3 * yy) / s
+    xq, zq = q, r
+    yq = -xq - zq
+    rx, ry, rz = np.round(xq), np.round(yq), np.round(zq)
+    dx, dy, dz = np.abs(rx - xq), np.abs(ry - yq), np.abs(rz - zq)
+    fix_x = (dx > dy) & (dx > dz)
+    fix_y = (~fix_x) & (dy > dz)
+    rx = np.where(fix_x, -ry - rz, rx)
+    rz = np.where((~fix_x) & (~fix_y), -rx - ry, rz)
+    cx = s * math.sqrt(3) * (rx + rz / 2)
+    cy = s * 1.5 * rz
+    d = np.hypot(xx - cx, yy - cy)
+    mask = (d < s * .84).astype(np.float32)
+    dist = np.hypot(cx - VW / 2, cy - VH / 2) / 85.0
+    return {"cols": cols, "mask": mask, "dist": dist.astype(np.float32)}
+
+
+def frame_hex(t, st):
+    a = TAU * t
+    v = .5 + .5 * np.sin(st["dist"] - a * 2)
+    v = v ** 1.6
+    img = grad(v, [(4, 8, 20)] + [st["cols"][1], st["cols"][2], st["cols"][3]])
+    return np.clip(img * st["mask"][..., None] + (1 - st["mask"])[..., None] * .02, 0, 1)
+
 VIDEOS = [
     ("plasma", init_plasma, frame_plasma, "Plasma", "Plasma", "violeta"),
     ("aurora", init_aurora, frame_aurora, "Aurora Boreal", "Northern Lights", "oceano"),
@@ -516,13 +711,24 @@ VIDEOS = [
     ("synth", init_synth, frame_synth, "Autopista Retro", "Retro Highway", "violeta"),
     ("rings", init_rings, frame_rings, "Ondas Hipnóticas", "Hypnotic Rings", "bosque"),
     ("marble", init_marble, frame_marble, "Mármol Líquido", "Liquid Marble", "bosque"),
+    ("warp", init_warp, frame_warp, "Hiperespacio", "Hyperspace", "medianoche"),
+    ("kaleido", init_kaleido, frame_kaleido, "Caleidoscopio", "Kaleidoscope", "rosa"),
+    ("matrix", init_matrix, frame_matrix, "Lluvia Digital", "Digital Rain", "bosque"),
+    ("eqbars", init_eqbars, frame_eqbars, "Ecualizador", "Equalizer", "violeta"),
+    ("fog", init_fog, frame_fog, "Neblina", "Fog", "hielo"),
+    ("snow", init_snow, frame_snow, "Nevada", "Snowfall", "medianoche"),
+    ("lanterns", init_lanterns, frame_lanterns, "Linternas", "Lanterns", "dorado"),
+    ("hex", init_hex, frame_hex, "Panal Eléctrico", "Electric Hive", "oceano"),
 ]
 
 
 HUES = [0, 110, 230]   # tres tonos distintos de cada animación
 
 
-def encode(paths, frames_fn):
+CRF = {"warp": 27, "matrix": 25, "snow": 24, "hex": 28}   # animaciones con mucho detalle fino: más compresión
+
+
+def encode(paths, frames_fn, crf=21):
     """Calcula la animación una vez y guarda varias versiones de color."""
     n = len(paths)
     graph = f"[0:v]split={n}" + "".join(f"[s{i}]" for i in range(n)) + ";"
@@ -531,7 +737,7 @@ def encode(paths, frames_fn):
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
            "-s", f"{VW}x{VH}", "-r", str(FPS), "-i", "-", "-filter_complex", graph]
     for i, path in enumerate(paths):
-        cmd += ["-map", f"[o{i}]", "-c:v", "libx264", "-preset", "medium", "-crf", "19",
+        cmd += ["-map", f"[o{i}]", "-c:v", "libx264", "-preset", "medium", "-crf", str(crf),
                 "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", path]
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     for i in range(NF):
@@ -560,7 +766,7 @@ def make_videos():
         st = init(200 + i, PALETTES[pal])
         k = 1 if QUICK else len(HUES)
         names = [f"vid_{nv + j:02d}.mp4" for j in range(k)]
-        encode([os.path.join(d, nm) for nm in names], lambda t, st=st, fr=fr: fr(t, st))
+        encode([os.path.join(d, nm) for nm in names], lambda t, st=st, fr=fr: fr(t, st), CRF.get(vid, 21))
         for j, nm in enumerate(names):
             index.append({"file": nm, "es": es + roman[j], "en": en + roman[j]})
             poster = os.path.join(d, nm.replace("vid_", "vp_").replace(".mp4", ".jpg"))
