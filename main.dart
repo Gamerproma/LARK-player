@@ -30,6 +30,7 @@ import 'lyrics_view.dart';
 import 'moderator.dart';
 import 'progress.dart';
 import 'real_viz.dart';
+import 'song_profile.dart';
 import 'rewards_page.dart';
 import 'wallpapers.dart';
 
@@ -855,6 +856,7 @@ class Controller extends ChangeNotifier {
       _ambient = ambient;
       player.play();
       _restoreEq();
+      if (!ambient) realViz.ensureForPlayback();
     } catch (_) {}
   }
 
@@ -3398,12 +3400,13 @@ class _VisualizerPageState extends State<VisualizerPage>
   @override
   void initState() {
     super.initState();
-    realViz.start();
+    realViz.wantedByPage = true;
+    realViz.startIfGranted(); // solo si ya diste el permiso; si no, queda animado
   }
 
   @override
   void dispose() {
-    realViz.stop();
+    realViz.releasePage();
     _c.dispose();
     super.dispose();
   }
@@ -3418,25 +3421,21 @@ class _VisualizerPageState extends State<VisualizerPage>
             style: const TextStyle(fontSize: 12),
           );
         }
-        final denied = realViz.status == 'permiso';
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24),
           child: Column(
             children: [
               Text(
-                denied
-                    ? tr('Para analizar el sonido real, Android pide el permiso de micrófono. La app no graba nada.',
-                        'To analyze the real sound, Android asks for the microphone permission. The app records nothing.')
-                    : tr('Visualizador animado (en este teléfono no se pudo analizar el sonido).',
-                        'Animated visualizer (the sound could not be analyzed on this phone).'),
+                tr('Visualizador animado. Si quieres que reaccione al sonido real, Android pide el permiso de micrófono (la app no graba nada).',
+                    'Animated visualizer. If you want it to react to the real sound, Android asks for the microphone permission (the app records nothing).'),
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 12),
               ),
-              if (denied)
-                TextButton(
-                  onPressed: realViz.start,
-                  child: Text(tr('Dar permiso', 'Grant permission')),
-                ),
+              TextButton.icon(
+                onPressed: realViz.start,
+                icon: const Icon(Icons.graphic_eq, size: 18),
+                label: Text(tr('Usar el sonido real (opcional)', 'Use the real sound (optional)')),
+              ),
             ],
           ),
         );
@@ -4171,6 +4170,7 @@ class SettingsPage extends StatelessWidget {
               ],
               _section(context, tr('Letras', 'Lyrics')),
               const LyricsAutoTile(),
+              const LearnTile(),
               _section(context, tr('Biblioteca', 'Library')),
               ListTile(
                 leading: const Icon(Icons.visibility_off),
