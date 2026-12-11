@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart' as ph;
 
 import 'main.dart';
+import 'song_profile.dart';
 
 const int kVizBands = 24;
 
@@ -31,11 +32,18 @@ List<double> fftToBands(Uint8List fft, int sampleRateMilliHz,
   }
   final top = min(fMax, hz / 2 * 0.98);
   final out = List<double>.filled(bands, 0);
+  var kPrev = 1;
   for (var b = 0; b < bands; b++) {
-    final f0 = fMin * pow(top / fMin, b / bands);
     final f1 = fMin * pow(top / fMin, (b + 1) / bands);
-    var k0 = (f0 * n / hz).floor().clamp(1, half - 1);
-    var k1 = (f1 * n / hz).ceil().clamp(k0 + 1, half);
+    final k0 = max(1, min(half - 1, kPrev));
+    var k1 = (f1 * n / hz).ceil();
+    if (k1 < k0 + 1) k1 = k0 + 1; // cada barra tiene al menos un casillero propio
+    if (k1 > half) k1 = half;
+    if (k0 >= k1) {
+      out[b] = b > 0 ? out[b - 1] : 0;
+      continue;
+    }
+    kPrev = k1;
     var peak = 0.0;
     var sum = 0.0;
     for (var k = k0; k < k1; k++) {
@@ -58,9 +66,10 @@ class RealViz extends ChangeNotifier {
   final List<double> target = List<double>.filled(kVizBands, 0);
   final List<double> display = List<double>.filled(kVizBands, 0);
   bool active = false;
+  bool wantedByPage = false; // la pantalla del visualizador lo está usando
+  bool recordOnce = false; // una pasada de aprendizaje pedida desde "Sincronizar letra"
   String status = ''; // 'permiso', 'sin sesion', 'error'
   StreamSubscription? _sub;
-  int _users = 0;
 
   /// Se llama cada cuadro: sube rápido y baja lento (se ve fluido aunque lleguen 20 datos por segundo).
   void step({required bool playing}) {
@@ -71,8 +80,33 @@ class RealViz extends ChangeNotifier {
     }
   }
 
+  /// ¿El usuario activó "Aprender mis canciones"?
+  bool get learning => ctrl.prefs.getBool('learn') ?? false;
+
+  /// Arranca solo si el permiso YA fue concedido (no muestra ninguna ventana).
+  Future<bool> startIfGranted() async {
+    if (active) return true;
+    final st = await ph.Permission.microphone.status;
+    if (!st.isGranted) {
+      status = 'permiso';
+      notifyListeners();
+      return false;
+    }
+    return start();
+  }
+
+  /// Cuando empieza una canción: si se está aprendiendo, se engancha al sonido.
+  void ensureForPlayback() {
+    if (learning && !active) startIfGranted();
+  }
+
+  /// Se cierra la pantalla del visualizador: se apaga, salvo que se esté aprendiendo.
+  Future<void> releasePage() async {
+    wantedByPage = false;
+    if (!learning && !recordOnce) await stop();
+  }
+
   Future<bool> start() async {
-    _users++;
     if (active) return true;
     try {
       var st = await ph.Permission.microphone.status;
@@ -100,6 +134,7 @@ class RealViz extends ChangeNotifier {
       _sub = _events.receiveBroadcastStream().listen(_onData, onError: (_) {});
       active = true;
       status = '';
+      if (learning) profileRecorder.startTimer();
       notifyListeners();
       return true;
     } catch (_) {
@@ -110,8 +145,7 @@ class RealViz extends ChangeNotifier {
   }
 
   Future<void> stop() async {
-    if (_users > 0) _users--;
-    if (_users > 0) return;
+    await profileRecorder.stopTimer();
     await _sub?.cancel();
     _sub = null;
     if (active) {
@@ -134,6 +168,10 @@ class RealViz extends ChangeNotifier {
     final b = fftToBands(raw, rate);
     for (var i = 0; i < kVizBands; i++) {
       target[i] = b[i];
+    }
+    if (learning || recordOnce) {
+      final e = fftEnergies(raw, rate);
+      profileRecorder.onFrame(e[0], e[1], e[2]);
     }
   }
 }
