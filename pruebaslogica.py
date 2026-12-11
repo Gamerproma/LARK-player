@@ -276,6 +276,17 @@ sube = disp; tgt = 0.0
 for i in range(5): disp = disp + (tgt - disp) * 0.14
 check("las barras suben rápido (>90% en 5 cuadros) y bajan despacio (>45% aún después de 5)", sube > 0.9 and disp > 0.45, (sube, disp))
 
+
+print("== 6) Letras nuevas: luz de color y pantalla de sincronizar (revisión del código)")
+v = open((sys.argv[1] if len(sys.argv) > 1 else '.') + '/lyrics_view.dart').read()
+k = v[v.index('class _KaraokeText'):]
+check("la luz solo cambia color y sombra (no tamaño ni peso, así nada tiembla)", 'fontSize' not in k and 'fontWeight' not in k)
+check("la luz solo se dibuja en la línea activa", 'i == active' in v and '_KaraokeText(' in v)
+check("la sugerencia de repetir la canción está en la letra sin tiempos", 'Sincronizar ahora' in v and '_openSync' in v)
+y = open((sys.argv[1] if len(sys.argv) > 1 else '.') + '/lyrics_sync.dart').read()
+check("al repetir la canción NO se pausa (se usa play sin esperar)", 'ctrl.player.play(); // sin esperar' in y and 'pause' not in y.split('_playFromStart')[1].split('Future<void> _start')[0])
+check("hay opción de deshacer una marca sin detener la canción", '_undo' in y and 'Deshacer' in y)
+check("el visualizador ya no pide permiso por sorpresa", 'startIfGranted' in open((sys.argv[1] if len(sys.argv) > 1 else '.') + '/main.dart').read())
 print()
 print(f"RESULTADO: {OK} pruebas correctas, {FAIL} con falla")
 sys.exit(1 if FAIL else 0)
