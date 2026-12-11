@@ -1,4 +1,3 @@
-
 // ===========================================================================
 // LETRAS SINCRONIZADAS - versión estable
 //
@@ -20,7 +19,10 @@ import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/scheduler.dart';
 
 import 'lyrics_auto.dart';
+import 'lyrics_sync.dart';
 import 'main.dart';
+import 'real_viz.dart';
+import 'song_profile.dart';
 
 /// Lógica pura del movimiento (se probó aparte con simulaciones).
 class LyricsMotion {
@@ -82,6 +84,12 @@ class _LyricsViewState extends State<LyricsView> with SingleTickerProviderStateM
 
   final ScrollController _sc = ScrollController();
   final ValueNotifier<int> _active = ValueNotifier<int>(-1);
+  final ValueNotifier<double> _fill = ValueNotifier<double>(0); // avance de la luz en la línea actual
+  final ValueNotifier<double> _pulse = ValueNotifier<double>(0.5); // brillo según la música
+  SongProfile? _profile;
+  double _pulseV = 0.5;
+  double _vocalThr = -1;
+  final Map<int, int> _endCache = {};
   late final Ticker _ticker;
   Duration _lastTick = Duration.zero;
   double _pos = 0; // posición suavizada (centro de línea)
@@ -102,6 +110,9 @@ class _LyricsViewState extends State<LyricsView> with SingleTickerProviderStateM
     if (old.track.id != widget.track.id) {
       _loading = true;
       _lyr = null;
+      _profile = null;
+      _endCache.clear();
+      _vocalThr = -1;
       _active.value = -1;
       _load();
     }
@@ -112,6 +123,8 @@ class _LyricsViewState extends State<LyricsView> with SingleTickerProviderStateM
     _ticker.dispose();
     _resume?.cancel();
     _active.dispose();
+    _fill.dispose();
+    _pulse.dispose();
     _sc.dispose();
     super.dispose();
   }
@@ -119,6 +132,13 @@ class _LyricsViewState extends State<LyricsView> with SingleTickerProviderStateM
   // ----- carga -----
   Future<void> _load() async {
     final t = widget.track;
+    SongProfile.load(t.id).then((pr) {
+      if (mounted && widget.track.id == t.id) {
+        _profile = pr;
+        _endCache.clear();
+        _vocalThr = -1;
+      }
+    });
     var l = await ctrl.loadLyrics(t);
     if (!mounted || widget.track.id != t.id) return;
     if (l == null && lyricsAuto.enabled) {
@@ -190,6 +210,31 @@ class _LyricsViewState extends State<LyricsView> with SingleTickerProviderStateM
     final t = ctrl.player.position.inMilliseconds + _offset;
     final idx = LyricsMotion.activeIndex(_times, t);
     if (idx != _active.value) _active.value = idx;
+    // luz que va iluminando la línea (como karaoke) y brillo que palpita con la música
+    if (idx >= 0) {
+      final ts = _times[idx];
+      final next = idx + 1 < _times.length ? _times[idx + 1] : ts + 6000;
+      final end = _lineEnd(idx, ts, next);
+      final f = ((t - ts) / max(1, end - ts)).clamp(0.0, 1.0).toDouble();
+      if ((f - _fill.value).abs() > 0.003) _fill.value = f;
+    } else if (_fill.value != 0) {
+      _fill.value = 0;
+    }
+    final pr = _profile;
+    double e;
+    if (pr != null && pr.usable) {
+      e = pr.energyAt(t);
+    } else if (realViz.active) {
+      var s = 0.0;
+      for (final v in realViz.display) {
+        s += v;
+      }
+      e = s / realViz.display.length;
+    } else {
+      e = 0.55;
+    }
+    _pulseV += (e - _pulseV) * 0.15;
+    _pulse.value = _pulseV;
     if (!_follow) return;
     final target = LyricsMotion.target(t, _times, _centers);
     if (_snap || (target - _pos).abs() > _viewH * 1.2) {
@@ -200,6 +245,72 @@ class _LyricsViewState extends State<LyricsView> with SingleTickerProviderStateM
     }
     final maxExt = _sc.position.maxScrollExtent;
     _sc.jumpTo(_pos.clamp(0.0, maxExt).toDouble());
+  }
+
+  /// Hasta cuándo dura la voz de una línea (para que la luz termine cuando la frase termina).
+  int _lineEnd(int i, int ts, int next) {
+    final cached = _endCache[i];
+    if (cached != null) return cached;
+    final gap = max(600, next - ts);
+    var end = ts + max(900, min((gap * 0.95).round(), _texts[i].length * 95));
+    final pr = _profile;
+    if (pr != null && pr.usable) {
+      if (_vocalThr < 0) {
+        final sorted = pr.vocal.toList()..sort();
+        final n = sorted.length;
+        final p35 = sorted[(n * 0.35).floor()];
+        final p90 = sorted[min(n - 1, (n * 0.9).floor())];
+        _vocalThr = p35 + 0.35 * (p90 - p35);
+      }
+      var last = -1;
+      final k0 = ts * kProfileHz ~/ 1000;
+      final k1 = min(pr.slots - 1, next * kProfileHz ~/ 1000);
+      for (var k = k0; k <= k1; k++) {
+        if (pr.vocal[k] > _vocalThr) last = k;
+      }
+      if (last >= 0) {
+        final e = (last + 1) * 1000 ~/ kProfileHz;
+        if (e - ts >= 600) end = min(e, next - 100);
+      }
+    }
+    _endCache[i] = end;
+    return end;
+  }
+
+  Future<void> _openSync(List<String> lines) async {
+    final ok = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => SyncLyricsPage(track: widget.track, lines: lines)),
+    );
+    if (ok == true && mounted) {
+      final l = await ctrl.loadLyrics(widget.track);
+      if (mounted) _apply(l);
+    }
+  }
+
+  Future<void> _writeAndSync() async {
+    final t = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr('Escribe o pega la letra', 'Type or paste the lyrics')),
+        content: TextField(
+          controller: t,
+          maxLines: 10,
+          decoration: InputDecoration(
+            hintText: tr('Una línea por renglón. Después tocarás cada línea mientras suena la canción.',
+                'One line per row. Then you will tap each line while the song plays.'),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Cancelar', 'Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Continuar', 'Continue'))),
+        ],
+      ),
+    );
+    if (ok == true && t.text.trim().isNotEmpty) {
+      await _openSync(t.text.split('\n'));
+    }
   }
 
   void _bump(int d) {
@@ -264,6 +375,11 @@ class _LyricsViewState extends State<LyricsView> with SingleTickerProviderStateM
             label: Text(tr('Buscar en internet', 'Search online')),
           ),
           TextButton(onPressed: _paste, child: Text(tr('Pegar letra manualmente', 'Paste lyrics'))),
+          FilledButton.tonalIcon(
+            onPressed: _writeAndSync,
+            icon: const Icon(Icons.timer_outlined),
+            label: Text(tr('Escribir la letra y sincronizarla yo', 'Write the lyrics and sync them myself')),
+          ),
         ],
       ),
     );
@@ -282,6 +398,18 @@ class _LyricsViewState extends State<LyricsView> with SingleTickerProviderStateM
                     'These lyrics have no timestamps, so they do not scroll by themselves.'),
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                tr('¿Quieres sincronizarla? Repite la canción desde el inicio (sin pausar) y toca cada línea cuando empiece.',
+                    'Want to sync it? Replay the song from the start (without pausing) and tap each line as it begins.'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 12),
+              ),
+              FilledButton.icon(
+                onPressed: () => _openSync([for (final x in l.lines) x.text]),
+                icon: const Icon(Icons.timer_outlined, size: 18),
+                label: Text(tr('Sincronizar ahora', 'Sync now')),
               ),
               TextButton.icon(
                 onPressed: _searching ? null : _online,
@@ -306,6 +434,7 @@ class _LyricsViewState extends State<LyricsView> with SingleTickerProviderStateM
         _measure(context, box.maxWidth, box.maxHeight);
         final cs = Theme.of(context).colorScheme;
         final style = _style(context);
+        final lit = Color.lerp(ctrl.glow ?? cs.primary, Colors.white, 0.2)!;
         return NotificationListener<UserScrollNotification>(
           onNotification: (n) {
             if (n.direction != ScrollDirection.idle) {
@@ -350,7 +479,19 @@ class _LyricsViewState extends State<LyricsView> with SingleTickerProviderStateM
                                         ? cs.primary
                                         : cs.onSurface.withAlpha(i < active ? 105 : 165),
                                   ),
-                                  child: Text(_texts[i], textAlign: TextAlign.center),
+                                  child: i == active
+                                      ? AnimatedBuilder(
+                                          animation: Listenable.merge([_fill, _pulse]),
+                                          builder: (context, _) => _KaraokeText(
+                                            text: _texts[i],
+                                            f: _fill.value,
+                                            style: style,
+                                            lit: lit,
+                                            dim: cs.onSurface.withAlpha(150),
+                                            glow: (60 + 170 * _pulse.value).round(),
+                                          ),
+                                        )
+                                      : Text(_texts[i], textAlign: TextAlign.center),
                                 ),
                               ),
                             ),
@@ -412,6 +553,11 @@ class _LyricsViewState extends State<LyricsView> with SingleTickerProviderStateM
               onPressed: () => _bump(500),
             ),
             IconButton(
+              tooltip: tr('Volver a sincronizar tocando', 'Re-sync by tapping'),
+              icon: const Icon(Icons.timer_outlined),
+              onPressed: () => _openSync([for (final x in _texts) if (x != '♪') x]),
+            ),
+            IconButton(
               tooltip: tr('Buscar otra letra', 'Find another lyric'),
               icon: const Icon(Icons.cloud_download_outlined),
               onPressed: _searching ? null : _online,
@@ -461,6 +607,50 @@ class _LyricsViewState extends State<LyricsView> with SingleTickerProviderStateM
         Expanded(child: l.synced ? _synced(l) : _plain(l)),
         if (l.synced) _offsetBar(),
       ],
+    );
+  }
+}
+
+
+/// Línea con "luz": las letras ya cantadas se iluminan de color y la parte que falta queda tenue.
+/// No cambia el tamaño del texto, solo el color (así nada se mueve ni tiembla).
+class _KaraokeText extends StatelessWidget {
+  final String text;
+  final double f; // 0..1
+  final TextStyle style;
+  final Color lit;
+  final Color dim;
+  final int glow; // 0..255
+  const _KaraokeText({
+    required this.text,
+    required this.f,
+    required this.style,
+    required this.lit,
+    required this.dim,
+    required this.glow,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final n = text.length;
+    final cut = f.clamp(0.0, 1.0) * n;
+    final k = min(n, cut.floor());
+    final frac = cut - k;
+    final shadow = [Shadow(color: lit.withAlpha(glow.clamp(0, 255).toInt()), blurRadius: 18)];
+    return Text.rich(
+      TextSpan(
+        style: style,
+        children: [
+          TextSpan(text: text.substring(0, k), style: TextStyle(color: lit, shadows: shadow)),
+          if (k < n)
+            TextSpan(
+              text: text[k],
+              style: TextStyle(color: Color.lerp(dim, lit, frac), shadows: frac > 0.5 ? shadow : null),
+            ),
+          if (k + 1 < n) TextSpan(text: text.substring(k + 1), style: TextStyle(color: dim)),
+        ],
+      ),
+      textAlign: TextAlign.center,
     );
   }
 }
