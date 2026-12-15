@@ -67,7 +67,6 @@ class RealViz extends ChangeNotifier {
   final List<double> display = List<double>.filled(kVizBands, 0);
   bool active = false;
   bool wantedByPage = false; // la pantalla del visualizador lo está usando
-  bool recordOnce = false; // una pasada de aprendizaje pedida desde "Sincronizar letra"
   String status = ''; // 'permiso', 'sin sesion', 'error'
   StreamSubscription? _sub;
 
@@ -103,7 +102,7 @@ class RealViz extends ChangeNotifier {
   /// Se cierra la pantalla del visualizador: se apaga, salvo que se esté aprendiendo.
   Future<void> releasePage() async {
     wantedByPage = false;
-    if (!learning && !recordOnce) await stop();
+    if (!learning) await stop();
   }
 
   Future<bool> start() async {
@@ -169,7 +168,7 @@ class RealViz extends ChangeNotifier {
     for (var i = 0; i < kVizBands; i++) {
       target[i] = b[i];
     }
-    if (learning || recordOnce) {
+    if (learning) {
       final e = fftEnergies(raw, rate);
       profileRecorder.onFrame(e[0], e[1], e[2]);
     }
