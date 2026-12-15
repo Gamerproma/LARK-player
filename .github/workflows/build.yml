@@ -187,7 +187,25 @@ jobs:
           ls lib
 
       - name: Crear APK
-        run: flutter build apk --release --target-platform android-arm,android-arm64
+        run: |
+          set -o pipefail
+          flutter build apk --release --target-platform android-arm,android-arm64 2>&1 | tee build.log
+
+      - name: Mostrar los errores de la app (si fallo)
+        if: failure()
+        run: |
+          {
+            echo "## ERRORES DE LA APP (manda una captura de esta caja)"
+            echo '```'
+            echo "Paquete ZIP usado:"; ls -1 *.zip 2>/dev/null || echo "(no hay ZIP en el repositorio)"
+            echo ""
+            grep -nE "\.dart:[0-9]+:[0-9]+" build.log | head -25 || true
+            echo ""
+            grep -nE "Error:|error:|Exception" build.log | head -15 || true
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "---------- ultimas lineas del registro ----------"
+          tail -n 40 build.log
 
       - name: Verificar peso (limite 200 MB)
         run: |
