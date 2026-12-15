@@ -4,7 +4,7 @@
 // app guarda un resumen del sonido: cuánta energía hay en graves, voz y agudos
 // cada décima de segundo. NO se guarda audio, solo números.
 // Con ese resumen se puede:
-//   - sincronizar una letra sin tiempos automáticamente (donde hay voz, hay letra)
+//   - terminar la luz de cada línea justo cuando termina la voz
 //   - hacer que la luz de la letra palpite con la música
 // ===========================================================================
 import 'dart:async';
@@ -242,94 +242,6 @@ int estimateSyllables(String s) {
     n += max(1, vowels.allMatches(w).length);
   }
   return max(1, n);
-}
-
-class Seg {
-  final int a; // inicio en ms
-  final int b; // fin en ms
-  const Seg(this.a, this.b);
-}
-
-/// Tramos de la canción donde se canta (voz).
-List<Seg> findVocalSegments(Uint8List vocal) {
-  final n = vocal.length;
-  if (n < 20) return [];
-  final sm = List<double>.filled(n, 0);
-  for (var i = 0; i < n; i++) {
-    final a = max(0, i - 2);
-    final b = min(n - 1, i + 2);
-    var s = 0.0;
-    for (var j = a; j <= b; j++) {
-      s += vocal[j];
-    }
-    sm[i] = s / (b - a + 1);
-  }
-  final srt = List<double>.from(sm)..sort();
-  final p35 = srt[(n * 0.35).floor()];
-  final p90 = srt[min(n - 1, (n * 0.9).floor())];
-  final thr = p35 + 0.35 * (p90 - p35);
-  final raw = <List<int>>[];
-  int? start;
-  for (var i = 0; i < n; i++) {
-    final v = sm[i];
-    if (v > thr && start == null) start = i;
-    if ((v <= thr || i == n - 1) && start != null) {
-      raw.add([start, v <= thr ? i : i + 1]);
-      start = null;
-    }
-  }
-  final merged = <List<int>>[];
-  for (final r in raw) {
-    if (merged.isNotEmpty && r[0] - merged.last[1] < 4) {
-      merged.last[1] = r[1];
-    } else {
-      merged.add([r[0], r[1]]);
-    }
-  }
-  return [
-    for (final m in merged)
-      if (m[1] - m[0] >= 6) Seg(m[0] * 1000 ~/ kProfileHz, m[1] * 1000 ~/ kProfileHz),
-  ];
-}
-
-/// Reparte las líneas SOLO dentro de los tramos donde se canta, según sus sílabas.
-List<int>? alignByVocal(List<String> lines, List<Seg> segs) {
-  final w = [for (final l in lines) estimateSyllables(l)];
-  final tw = w.fold<int>(0, (a, b) => a + b);
-  var total = 0;
-  for (final s in segs) {
-    total += s.b - s.a;
-  }
-  if (total <= 0 || tw <= 0 || segs.isEmpty) return null;
-  int toAbs(int tauIn) {
-    var tau = tauIn;
-    for (final s in segs) {
-      final d = s.b - s.a;
-      if (tau < d - 150) return s.a + tau; // si cae al final de un tramo, empieza en el siguiente
-      tau -= d;
-    }
-    return segs.last.b;
-  }
-
-  final starts = <int>[];
-  var cum = 0;
-  for (final wi in w) {
-    starts.add(toAbs((total * cum / tw).floor()));
-    cum += wi;
-  }
-  final out = <int>[];
-  var last = -10000;
-  for (var st in starts) {
-    var best = segs.first.a;
-    for (final s in segs) {
-      if ((s.a - st).abs() < (best - st).abs()) best = s.a;
-    }
-    if ((best - st).abs() <= 1200 && best > last + 400) st = best;
-    if (st < last + 400) st = last + 400;
-    out.add(st);
-    last = st;
-  }
-  return out;
 }
 
 /// Reparto simple entre el primer y el último toque.
