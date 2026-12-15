@@ -1,11 +1,10 @@
 // ===========================================================================
 // SINCRONIZAR LETRA
-// Tres formas de ponerle tiempos a una letra que no los tiene:
-//   - Cada línea (preciso): repites la canción SIN pausar y tocas cuando empieza cada línea.
-//   - 2 toques (rápido): tocas cuando empieza la primera línea y cuando termina la última.
-//   - Automático: usa lo que la app aprendió de la canción (dónde hay voz).
-// El resultado se guarda como una letra normal con tiempos (.lrc) y se usa en
-// la pantalla de letras con la luz de color.
+// Le pones tiempos a una letra que no los tiene, repitiendo la canción SIN pausar:
+// Cada línea (preciso): tocas cuando empieza cada línea. (Se probó un modo de "2 toques"
+// y otro automático por sonido, pero eran poco precisos y no se incluyeron.)
+// El resultado se guarda como una letra normal con tiempos y se usa en la pantalla
+// de letras con la luz de color.
 // ===========================================================================
 import 'dart:math';
 
@@ -13,10 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'main.dart';
-import 'real_viz.dart';
 import 'song_profile.dart';
-
-enum _Mode { tap, quick, auto }
 
 class SyncLyricsPage extends StatefulWidget {
   final Track track;
@@ -27,16 +23,11 @@ class SyncLyricsPage extends StatefulWidget {
 }
 
 class _SyncLyricsPageState extends State<SyncLyricsPage> {
-  _Mode _mode = _Mode.tap;
   bool _running = false;
   bool _slow = false;
-  bool _learning = false;
-  bool _learnDone = false;
   int _i = 0; // siguiente línea por marcar
-  int? _quickStart;
   final List<int> _marks = [];
   List<int>? _result;
-  SongProfile? _profile;
   final ScrollController _sc = ScrollController();
 
   late final List<String> _lines = [
@@ -44,108 +35,39 @@ class _SyncLyricsPageState extends State<SyncLyricsPage> {
       if (l.trim().isNotEmpty) l.trim(),
   ];
 
-  SongProfile? get _prof => profileRecorder.profileFor(widget.track.id) ?? _profile;
-
-  @override
-  void initState() {
-    super.initState();
-    SongProfile.load(widget.track.id).then((p) {
-      if (mounted) setState(() => _profile = p);
-    });
-  }
-
   @override
   void dispose() {
-    ctrl.player.setSpeed(ctrl.speed);
-    if (realViz.recordOnce) {
-      realViz.recordOnce = false;
-      if (!realViz.learning && !realViz.wantedByPage) realViz.stop();
-    }
+    ctrl.player.setSpeed(ctrl.speed); // devuelve la velocidad normal
     _sc.dispose();
     super.dispose();
   }
 
-  // ----- pasadas de la canción -----
-  Future<void> _playFromStart({double speed = 1.0}) async {
-    if (ctrl.current?.id != widget.track.id) await ctrl.playTrack(widget.track);
-    await ctrl.player.seek(Duration.zero);
-    await ctrl.player.setSpeed(speed);
-    ctrl.player.play(); // sin esperar: la canción NO se pausa
-  }
-
+  // ----- repetir la canción (sin pausar) -----
   Future<void> _start() async {
     _marks.clear();
     _i = 0;
-    _quickStart = null;
     _result = null;
-    await _playFromStart(speed: _slow ? 0.8 : 1.0);
+    if (ctrl.current?.id != widget.track.id) await ctrl.playTrack(widget.track);
+    await ctrl.player.seek(Duration.zero);
+    await ctrl.player.setSpeed(_slow ? 0.8 : 1.0);
+    ctrl.player.play(); // sin esperar: la canción NO se pausa
     if (mounted) setState(() => _running = true);
-  }
-
-  Future<void> _learn() async {
-    final ok = await realViz.start();
-    if (!ok) {
-      if (mounted) {
-        snack(
-          context,
-          tr('Necesito el permiso de micrófono para aprender la canción. La app no graba audio.',
-              'I need the microphone permission to learn the song. The app records no audio.'),
-        );
-      }
-      return;
-    }
-    realViz.recordOnce = true;
-    profileRecorder.startTimer();
-    setState(() {
-      _learning = true;
-      _learnDone = false;
-    });
-    await _playFromStart();
-  }
-
-  Future<void> _finishLearn() async {
-    if (_learnDone) return;
-    _learnDone = true;
-    await profileRecorder.flush();
-    final p = await SongProfile.load(widget.track.id);
-    realViz.recordOnce = false;
-    if (!realViz.learning && !realViz.wantedByPage) await realViz.stop();
-    if (mounted) {
-      setState(() {
-        _profile = p;
-        _learning = false;
-      });
-    }
   }
 
   // ----- toques -----
   void _tap() {
     if (!_running) return;
-    final pos = ctrl.player.position.inMilliseconds;
+    final pos = ctrl.player.position.inMilliseconds; // tiempo real de la canción (no depende de la velocidad)
     final t = max(0, pos - 120); // compensa lo que tardas en reaccionar
     HapticFeedback.selectionClick();
-    switch (_mode) {
-      case _Mode.tap:
-        _marks.add(t);
-        _i++;
-        if (_i >= _lines.length) {
-          _result = List.of(_marks);
-          _running = false;
-        }
-        break;
-      case _Mode.quick:
-        if (_quickStart == null) {
-          _quickStart = t;
-        } else {
-          _result = alignLinear(_lines, _quickStart!, t);
-          _running = false;
-        }
-        break;
-      case _Mode.auto:
-        break;
+    _marks.add(t);
+    _i++;
+    if (_i >= _lines.length) {
+      _result = List.of(_marks);
+      _running = false;
     }
     setState(() {});
-    if (_sc.hasClients && _mode == _Mode.tap) {
+    if (_sc.hasClients) {
       _sc.animateTo(
         max(0.0, (_i - 2) * 56.0),
         duration: const Duration(milliseconds: 200),
@@ -163,7 +85,7 @@ class _SyncLyricsPageState extends State<SyncLyricsPage> {
     setState(() {});
   }
 
-  /// Termina antes de marcar todas: las que faltan se reparten hasta el final de la canción.
+  /// Terminas antes de marcar todas: las que faltan se reparten hasta el final de la canción.
   void _finishNow() {
     if (_marks.isEmpty) return;
     final dur = ctrl.player.duration?.inMilliseconds ?? (_marks.last + 60000);
@@ -173,18 +95,6 @@ class _SyncLyricsPageState extends State<SyncLyricsPage> {
     _result = [..._marks, if (rest.isNotEmpty) ...alignLinear(rest, from, to)];
     _running = false;
     setState(() {});
-  }
-
-  void _computeAuto() {
-    final p = _prof;
-    if (p == null || !p.usable) return;
-    final r = alignByVocal(_lines, findVocalSegments(p.vocal));
-    if (r == null) {
-      snack(context, tr('No pude encontrar dónde se canta. Prueba con "2 toques".',
-          'I could not find where it is sung. Try "2 taps".'));
-      return;
-    }
-    setState(() => _result = r);
   }
 
   Future<void> _save() async {
@@ -200,26 +110,15 @@ class _SyncLyricsPageState extends State<SyncLyricsPage> {
   void _reset() {
     _marks.clear();
     _i = 0;
-    _quickStart = null;
     _result = null;
     _running = false;
     setState(() {});
   }
 
   // ----- pantalla -----
-  String _help() {
-    switch (_mode) {
-      case _Mode.tap:
-        return tr('La canción empieza de nuevo y NO se pausa. Toca el botón justo cuando empiece cada línea. Si te equivocas, toca Deshacer y sigue.',
-            'The song restarts and does NOT pause. Tap the button right when each line begins. If you slip, tap Undo and keep going.');
-      case _Mode.quick:
-        return tr('Toca cuando empiece la PRIMERA línea y otra vez cuando termine la ÚLTIMA. La app reparte las demás.',
-            'Tap when the FIRST line starts and again when the LAST line ends. The app spreads the rest.');
-      case _Mode.auto:
-        return tr('Usa lo que la app aprendió de la canción (dónde se canta). Es aproximado: después puedes afinarla con las flechas de la letra.',
-            'Uses what the app learned about the song (where it is sung). It is approximate: you can fine-tune it later with the lyrics arrows.');
-    }
-  }
+  String _help() => tr(
+      'La canción empieza de nuevo y NO se pausa. Toca el botón justo cuando empiece cada línea. Si te equivocas, toca Deshacer y sigue.',
+      'The song restarts and does NOT pause. Tap the button right when each line begins. If you slip, tap Undo and keep going.');
 
   String _fmt(int ms) {
     final s = ms / 1000;
@@ -237,10 +136,10 @@ class _SyncLyricsPageState extends State<SyncLyricsPage> {
         int? time;
         if (_result != null && i < _result!.length) {
           time = _result![i];
-        } else if (_mode == _Mode.tap && i < _marks.length) {
+        } else if (i < _marks.length) {
           time = _marks[i];
         }
-        final current = _running && _mode == _Mode.tap && i == _i;
+        final current = _running && i == _i;
         return ListTile(
           dense: true,
           tileColor: current ? cs.primary.withAlpha(40) : null,
@@ -281,71 +180,10 @@ class _SyncLyricsPageState extends State<SyncLyricsPage> {
         ),
       );
     }
-    if (_mode == _Mode.auto) {
-      final p = _prof;
-      if (p != null && p.usable) {
-        return Padding(
-          padding: const EdgeInsets.all(12),
-          child: SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: _computeAuto,
-              icon: const Icon(Icons.auto_fix_high),
-              label: Text(tr('Sincronizar con lo aprendido', 'Sync with what was learned')),
-            ),
-          ),
-        );
-      }
-      return ListenableBuilder(
-        listenable: profileRecorder,
-        builder: (context, _) {
-          final cov = (profileRecorder.trackId == widget.track.id
-                  ? profileRecorder.coverage
-                  : (p?.coverage ?? 0.0))
-              .clamp(0.0, 1.0)
-              .toDouble();
-          if (_learning && cov >= 0.9) {
-            WidgetsBinding.instance.addPostFrameCallback((_) => _finishLearn());
-          }
-          return Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  tr('Todavía no conozco esta canción (${(cov * 100).round()} %). Hay que escucharla completa una vez.',
-                      'I do not know this song yet (${(cov * 100).round()} %). It has to be heard in full once.'),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 8),
-                if (_learning) ...[
-                  LinearProgressIndicator(value: cov),
-                  const SizedBox(height: 6),
-                  Text(tr('Escuchando… no cierres esta pantalla.', 'Listening… do not close this screen.'),
-                      style: const TextStyle(fontSize: 12)),
-                ] else
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      onPressed: _learn,
-                      icon: const Icon(Icons.replay),
-                      label: Text(tr('Repetir la canción y aprenderla', 'Replay the song and learn it')),
-                    ),
-                  ),
-              ],
-            ),
-          );
-        },
-      );
-    }
     if (_running) {
-      final label = _mode == _Mode.tap
-          ? (_i < _lines.length
-              ? '${tr('TOCA cuando empiece', 'TAP when it starts')}:\n«${_lines[_i]}»'
-              : '')
-          : (_quickStart == null
-              ? tr('TOCA cuando empiece la PRIMERA línea', 'TAP when the FIRST line starts')
-              : tr('TOCA cuando TERMINE la última línea', 'TAP when the LAST line ends'));
+      final label = _i < _lines.length
+          ? '${tr('TOCA cuando empiece', 'TAP when it starts')}:\n«${_lines[_i]}»'
+          : '';
       return Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
@@ -362,10 +200,8 @@ class _SyncLyricsPageState extends State<SyncLyricsPage> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
-                if (_mode == _Mode.tap)
-                  TextButton(onPressed: _marks.isEmpty ? null : _undo, child: Text(tr('Deshacer', 'Undo'))),
-                if (_mode == _Mode.tap)
-                  TextButton(onPressed: _marks.isEmpty ? null : _finishNow, child: Text(tr('Terminar ahora', 'Finish now'))),
+                TextButton(onPressed: _marks.isEmpty ? null : _undo, child: Text(tr('Deshacer', 'Undo'))),
+                TextButton(onPressed: _marks.isEmpty ? null : _finishNow, child: Text(tr('Terminar ahora', 'Finish now'))),
                 TextButton(onPressed: _reset, child: Text(tr('Cancelar', 'Cancel'))),
               ],
             ),
@@ -403,26 +239,7 @@ class _SyncLyricsPageState extends State<SyncLyricsPage> {
       appBar: AppBar(title: Text(tr('Sincronizar letra', 'Sync lyrics'))),
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: SizedBox(
-              width: double.infinity,
-              child: SegmentedButton<_Mode>(
-                segments: [
-                  ButtonSegment(value: _Mode.tap, label: Text(tr('Cada línea', 'Each line'))),
-                  ButtonSegment(value: _Mode.quick, label: Text(tr('2 toques', '2 taps'))),
-                  ButtonSegment(value: _Mode.auto, label: Text(tr('Automático', 'Auto'))),
-                ],
-                selected: {_mode},
-                onSelectionChanged: _running || _learning
-                    ? null
-                    : (s) => setState(() {
-                          _mode = s.first;
-                          _result = null;
-                        }),
-              ),
-            ),
-          ),
+          const SizedBox(height: 12),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text(_help(), textAlign: TextAlign.center, style: const TextStyle(fontSize: 12)),
