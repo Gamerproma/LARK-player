@@ -215,7 +215,7 @@ class _LyricsViewState extends State<LyricsView> with SingleTickerProviderStateM
       final ts = _times[idx];
       final next = idx + 1 < _times.length ? _times[idx + 1] : ts + 6000;
       final end = _lineEnd(idx, ts, next);
-      final f = ((t - ts) / max(1, end - ts)).clamp(0.0, 1.0).toDouble();
+      final f = ((t - ts) / max<int>(1, end - ts)).clamp(0.0, 1.0).toDouble();
       if ((f - _fill.value).abs() > 0.003) _fill.value = f;
     } else if (_fill.value != 0) {
       _fill.value = 0;
@@ -252,7 +252,8 @@ class _LyricsViewState extends State<LyricsView> with SingleTickerProviderStateM
     final cached = _endCache[i];
     if (cached != null) return cached;
     final gap = max(600, next - ts);
-    var end = ts + max(900, min((gap * 0.95).round(), _texts[i].length * 95));
+    // max<int>/min<int>: sin esto Dart deduce "num" al sumarlo con un entero y da error de tipo
+    int end = ts + max<int>(900, min<int>((gap * 0.95).round(), _texts[i].length * 95));
     final pr = _profile;
     if (pr != null && pr.usable) {
       if (_vocalThr < 0) {
