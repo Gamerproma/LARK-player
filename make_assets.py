@@ -700,6 +700,209 @@ def frame_hex(t, st):
     img = grad(v, [(4, 8, 20)] + [st["cols"][1], st["cols"][2], st["cols"][3]])
     return np.clip(img * st["mask"][..., None] + (1 - st["mask"])[..., None] * .02, 0, 1)
 
+
+# ---------------------------------------------------------------------------
+# 8 ANIMACIONES MÁS (versión 9)
+# ---------------------------------------------------------------------------
+def _glow(img, k=4, amt=.9):
+    g = img.filter(ImageFilter.GaussianBlur(k))
+    return np.clip(np.asarray(img, np.float32) / 255 + np.asarray(g, np.float32) / 255 * amt, 0, 1)
+
+
+def init_wave3d(seed, cols):
+    return {"cols": cols, "bg": _bg(cols, .5)}
+
+
+def frame_wave3d(t, st):
+    c = st["cols"]
+    img = Image.fromarray((st["bg"] * 255).astype(np.uint8))
+    dr = ImageDraw.Draw(img)
+    a = TAU * t
+    rows = 26
+    for r in range(rows):
+        z = ((r + t) % rows) / rows              # las ondas avanzan una fila por bucle
+        y = VH * (.38 + .62 * z ** 1.7)
+        amp = 6 + 90 * z ** 1.5
+        pts = []
+        for x in range(0, VW + 1, 12):
+            u = x / VW
+            h = math.sin(u * 7 + a + z * 5) * amp + math.sin(u * 15 - a * 2) * amp * .35
+            pts.append((x, y - abs(h) * .6 - h * .4))
+        col = tuple(int(min(255, v * (.25 + z))) for v in c[2])
+        dr.line(pts, fill=col, width=1 + int(z * 3))
+    return _glow(img, 4, .9)
+
+
+def init_fireworks(seed, cols):
+    rng = np.random.default_rng(seed)
+    n = 6
+    return {"cols": cols, "x": rng.uniform(.15, .85, n) * VW, "y": rng.uniform(.2, .55, n) * VH,
+            "d": rng.random(n), "c": rng.integers(1, 4, n), "bg": _bg(cols, .45),
+            "ang": rng.random((n, 48)) * 0.0 + np.linspace(0, TAU, 48, endpoint=False)[None, :] + rng.random((n, 1))}
+
+
+def frame_fireworks(t, st):
+    c = st["cols"]
+    img = Image.fromarray((st["bg"] * 255).astype(np.uint8))
+    dr = ImageDraw.Draw(img)
+    for k in range(len(st["x"])):
+        p = (t + st["d"][k]) % 1.0
+        col = c[int(st["c"][k])]
+        if p < .12:      # cohete que sube
+            q = p / .12
+            x = st["x"][k]
+            y = VH - (VH - st["y"][k]) * q
+            dr.line([(x, y), (x, y + 40)], fill=tuple(int(v * .8) for v in col), width=3)
+        elif p < .75:    # explosión
+            q = (p - .12) / .63
+            R = VW * .34 * (1 - (1 - q) ** 2)
+            fade = (1 - q) ** 1.3
+            colf = tuple(int(min(255, v * (.35 + fade))) for v in col)
+            for a in st["ang"][k]:
+                x = st["x"][k] + math.cos(a) * R
+                y = st["y"][k] + math.sin(a) * R + 40 * q * q
+                r = 1.5 + 3 * fade
+                dr.ellipse([x - r, y - r, x + r, y + r], fill=colf)
+                x2 = st["x"][k] + math.cos(a) * R * .86
+                y2 = st["y"][k] + math.sin(a) * R * .86 + 34 * q * q
+                dr.line([(x2, y2), (x, y)], fill=tuple(int(v * .5) for v in colf), width=1)
+    return _glow(img, 3, 1.0)
+
+
+def init_tunnel(seed, cols):
+    x, y = coords(VW, VH)
+    dx, dy = (x - .5) * VW / VH, (y - .5)
+    return {"r": np.sqrt(dx * dx + dy * dy), "th": np.arctan2(dy, dx), "cols": cols}
+
+
+def frame_tunnel(t, st):
+    r, th = st["r"], st["th"]
+    u = .22 / (r + .03)
+    v = .5 + .5 * np.sin(TAU * (u - t * 2) + th * 3)
+    w = .5 + .5 * np.sin(TAU * (u * 2 - t * 4) - th * 5)
+    img = grad(np.clip(v * .7 + w * .4, 0, 1), st["cols"])
+    return np.clip(img * np.clip(r * 2.6, 0, 1)[..., None] ** .8, 0, 1)
+
+
+def init_rays(seed, cols):
+    x, y = coords(VW, VH)
+    dx, dy = (x - .5) * VW / VH, (y - .15)
+    return {"r": np.sqrt(dx * dx + dy * dy), "th": np.arctan2(dy, dx), "cols": cols, "y": y}
+
+
+def frame_rays(t, st):
+    a = TAU * t
+    r, th, c = st["r"], st["th"], st["cols"]
+    ray = .5 + .5 * np.sin(th * 18 + a)
+    ray2 = .5 + .5 * np.sin(th * 31 - a * 2)
+    v = np.clip((ray * .6 + ray2 * .4) * np.exp(-r * 1.3) * 1.5, 0, 1)
+    img = grad(v, [c[0], c[1], c[2], c[3]]) + (np.exp(-r * 7)[..., None] * rgb(c[3]) * .9)
+    return np.clip(img * (1 - .35 * st["y"])[..., None], 0, 1)
+
+
+def init_circuit(seed, cols):
+    rng = np.random.default_rng(seed)
+    n = 46
+    horiz = rng.random(n) < .5
+    return {"cols": cols, "bg": _bg(cols, .4), "h": horiz, "pos": (rng.integers(1, 20, n) * 64).astype(float),
+            "a": rng.uniform(0, .5, n), "b": rng.uniform(.5, 1.0, n), "s": rng.integers(1, 3, n), "ph": rng.random(n),
+            "c": rng.integers(2, 4, n)}
+
+
+def frame_circuit(t, st):
+    c = st["cols"]
+    img = Image.fromarray((st["bg"] * 255).astype(np.uint8))
+    dr = ImageDraw.Draw(img)
+    for x in range(0, VW, 64):
+        dr.line([(x, 0), (x, VH)], fill=tuple(int(v * .18) for v in c[1]), width=1)
+    for y in range(0, VH, 64):
+        dr.line([(0, y), (VW, y)], fill=tuple(int(v * .18) for v in c[1]), width=1)
+    for i in range(len(st["pos"])):
+        q = (st["ph"][i] + t * st["s"][i]) % 1.0
+        col = c[int(st["c"][i])]
+        L = (VW if st["h"][i] else VH)
+        a, b = st["a"][i] * L, st["b"][i] * L
+        s0 = a + (b - a) * q
+        s1 = max(a, s0 - 70)
+        if st["h"][i]:
+            dr.line([(s1, st["pos"][i]), (s0, st["pos"][i])], fill=col, width=3)
+            dr.ellipse([s0 - 5, st["pos"][i] - 5, s0 + 5, st["pos"][i] + 5], fill=(255, 255, 255))
+        else:
+            dr.line([(st["pos"][i], s1), (st["pos"][i], s0)], fill=col, width=3)
+            dr.ellipse([st["pos"][i] - 5, s0 - 5, st["pos"][i] + 5, s0 + 5], fill=(255, 255, 255))
+    return _glow(img, 4, 1.1)
+
+
+def init_confetti(seed, cols):
+    rng = np.random.default_rng(seed)
+    n = 130
+    return {"cols": cols, "bg": _bg(cols, .6), "x": rng.random(n) * VW, "y0": rng.random(n), "sp": rng.integers(1, 3, n),
+            "k": rng.integers(1, 4, n), "ph": rng.random(n) * TAU, "w": rng.uniform(8, 18, n), "h": rng.uniform(4, 9, n),
+            "hue": rng.random(n), "sw": rng.integers(1, 3, n)}
+
+
+def frame_confetti(t, st):
+    img = Image.fromarray((st["bg"] * 255).astype(np.uint8))
+    dr = ImageDraw.Draw(img)
+    for i in range(len(st["x"])):
+        y = ((st["y0"][i] + t * st["sp"][i]) % 1.0) * (VH + 80) - 40
+        x = st["x"][i] + math.sin(TAU * t * st["sw"][i] + st["ph"][i]) * 26
+        ang = st["ph"][i] + TAU * t * st["k"][i]
+        w, h = st["w"][i], st["h"][i]
+        sq = abs(math.cos(ang * 1.0)) * .8 + .2       # el papelito "voltea"
+        ca, sa = math.cos(ang), math.sin(ang)
+        pts = [(x + (dx * ca - dy * sa), y + (dx * sa + dy * ca))
+               for dx, dy in ((-w / 2, -h / 2 * sq), (w / 2, -h / 2 * sq), (w / 2, h / 2 * sq), (-w / 2, h / 2 * sq))]
+        hh = st["hue"][i]
+        col = tuple(int(255 * v) for v in (.55 + .45 * math.sin(TAU * (hh + o)) for o in (0, .33, .66)))
+        dr.polygon(pts, fill=col)
+    return np.asarray(img, np.float32) / 255
+
+
+def init_metal(seed, cols):
+    x, y = coords(VW, VH)
+    return {"x": x * 6, "y": y * 10, "cols": cols}
+
+
+def frame_metal(t, st):
+    a = TAU * t
+    x, y = st["x"], st["y"]
+    h = (np.sin(x * 1.3 + y * .7 + a) + np.sin(x * .6 - y * 1.1 - a) + .6 * np.sin((x + y) * 1.9 + 2 * a)
+         + .5 * np.sin(np.hypot(x - 3, y - 5) * 1.6 - a))
+    gx = np.roll(h, -2, axis=1) - np.roll(h, 2, axis=1)
+    gy = np.roll(h, -2, axis=0) - np.roll(h, 2, axis=0)
+    nz = 1.0 / np.sqrt(gx * gx + gy * gy + 1.0)
+    nx, ny = -gx * nz, -gy * nz
+    light = np.clip(nx * .5 + ny * -.6 + nz * .62, 0, 1)
+    spec = np.clip(light, 0, 1) ** 24
+    return np.clip(grad(light ** 1.2, [(4, 10, 24)] + list(st["cols"][1:])) + spec[..., None] * .55, 0, 1)
+
+
+def init_starry(seed, cols):
+    rng = np.random.default_rng(seed)
+    n = 420
+    ns = 4
+    return {"cols": cols, "bg": _bg(cols, .55), "sx": rng.integers(0, VW, n), "sy": rng.integers(0, int(VH * .85), n),
+            "sb": rng.random(n) ** 2, "k": rng.integers(1, 4, n), "ph": rng.random(n) * TAU,
+            "m": [(rng.uniform(.1, .9) * VW, rng.uniform(.05, .4) * VH, rng.random()) for _ in range(ns)]}
+
+
+def frame_starry(t, st):
+    img = st["bg"].copy()
+    tw = .55 + .45 * np.sin(TAU * st["k"] * t + st["ph"])
+    img[st["sy"], st["sx"]] = np.maximum(img[st["sy"], st["sx"]], (st["sb"] * tw)[:, None])
+    pil = Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8))
+    dr = ImageDraw.Draw(pil)
+    for (x0, y0, d) in st["m"]:
+        p = (t + d) % 1.0
+        if p < .22:
+            q = p / .22
+            x, y = x0 + q * VW * .45, y0 + q * VH * .22
+            tail = 150 * (1 - abs(q - .5) * 1.2)
+            dr.line([(x - tail * .9, y - tail * .45), (x, y)], fill=(235, 240, 255), width=2)
+            dr.ellipse([x - 3, y - 3, x + 3, y + 3], fill=(255, 255, 255))
+    return _glow(pil, 2, .5)
+
 VIDEOS = [
     ("plasma", init_plasma, frame_plasma, "Plasma", "Plasma", "violeta"),
     ("aurora", init_aurora, frame_aurora, "Aurora Boreal", "Northern Lights", "oceano"),
@@ -719,13 +922,21 @@ VIDEOS = [
     ("snow", init_snow, frame_snow, "Nevada", "Snowfall", "medianoche"),
     ("lanterns", init_lanterns, frame_lanterns, "Linternas", "Lanterns", "dorado"),
     ("hex", init_hex, frame_hex, "Panal Eléctrico", "Electric Hive", "oceano"),
+    ("wave3d", init_wave3d, frame_wave3d, "Ondas Neón", "Neon Waves", "violeta"),
+    ("fireworks", init_fireworks, frame_fireworks, "Fuegos Artificiales", "Fireworks", "medianoche"),
+    ("tunnel", init_tunnel, frame_tunnel, "Túnel Espiral", "Spiral Tunnel", "hielo"),
+    ("rays", init_rays, frame_rays, "Rayos de Sol", "Sun Rays", "dorado"),
+    ("circuit", init_circuit, frame_circuit, "Circuito", "Circuit", "bosque"),
+    ("confetti", init_confetti, frame_confetti, "Fiesta de Confeti", "Confetti Party", "medianoche"),
+    ("metal", init_metal, frame_metal, "Metal Líquido", "Liquid Metal", "oceano"),
+    ("starry", init_starry, frame_starry, "Noche Estrellada", "Starry Night", "medianoche"),
 ]
 
 
 HUES = [0, 110, 230]   # tres tonos distintos de cada animación
 
 
-CRF = {"warp": 27, "matrix": 25, "snow": 24, "hex": 28}   # animaciones con mucho detalle fino: más compresión
+CRF = {"warp": 27, "matrix": 25, "snow": 24, "hex": 28, "confetti": 25, "fireworks": 25, "circuit": 25, "starry": 24, "wave3d": 25}   # animaciones con mucho detalle fino: más compresión
 
 
 def encode(paths, frames_fn, crf=21):
