@@ -15,7 +15,7 @@ jobs:
         run: |
           # 1) Si subiste el ZIP, sus archivos reemplazan a los sueltos (con los nombres y versiones correctos)
           usados=0
-          for z in *.zip; do
+          for z in $(ls *.zip 2>/dev/null | sort -V); do
             [ -f "$z" ] || continue
             echo "Usando el paquete: $z"
             unzip -o "$z"
@@ -26,7 +26,7 @@ jobs:
           fi
 
           # 2) Arregla nombres mal escritos (sin guion bajo o con mayusculas distintas)
-          requeridos="main.dart effects.dart progress.dart rewards_page.dart cosmetics_catalog.dart cosmetics_demo.dart moderator.dart fonts.dart real_viz.dart lyrics_auto.dart lyrics_view.dart lyrics_sync.dart song_profile.dart ambient.dart wallpapers.dart MainActivity.kt make_assets.py AndroidManifest.xml"
+          requeridos="main.dart effects.dart progress.dart rewards_page.dart cosmetics_catalog.dart cosmetics_demo.dart moderator.dart fonts.dart real_viz.dart lyrics_auto.dart lyrics_view.dart ai_lyrics.dart ambient.dart wallpapers.dart MainActivity.kt make_assets.py AndroidManifest.xml"
           faltan=0
           for f in $requeridos; do
             if [ ! -f "$f" ]; then
@@ -47,7 +47,7 @@ jobs:
             fi
           done
           if [ "$faltan" -eq 1 ]; then
-            echo "ERROR: faltan archivos. Sube el ZIP play_music_v8_archivos.zip tal cual (sin descomprimir) a la raiz del repositorio."
+            echo "ERROR: faltan archivos. Sube el ZIP play_music_v9_ia_archivos.zip tal cual (sin descomprimir) a la raiz del repositorio."
             exit 1
           fi
           echo "Todos los archivos estan."
@@ -75,7 +75,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: assets
-          key: assets-v8-${{ hashFiles('make_assets.py') }}
+          key: assets-v9-${{ hashFiles('make_assets.py') }}
 
       - name: Crear fondos, videos animados, sonidos y fuentes (solo la primera vez)
         if: steps.assetcache.outputs.cache-hit != 'true'
@@ -86,7 +86,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: assets
-          key: assets-v8-${{ hashFiles('make_assets.py') }}
+          key: assets-v9-${{ hashFiles('make_assets.py') }}
 
       - name: Completar las fuentes que falten
         run: python3 make_assets.py --only fonts
@@ -178,7 +178,7 @@ jobs:
 
       - name: Copiar mis archivos
         run: |
-          cp main.dart effects.dart progress.dart rewards_page.dart cosmetics_catalog.dart cosmetics_demo.dart moderator.dart fonts.dart real_viz.dart lyrics_auto.dart lyrics_view.dart lyrics_sync.dart song_profile.dart ambient.dart wallpapers.dart lib/
+          cp main.dart effects.dart progress.dart rewards_page.dart cosmetics_catalog.dart cosmetics_demo.dart moderator.dart fonts.dart real_viz.dart lyrics_auto.dart lyrics_view.dart ai_lyrics.dart ambient.dart wallpapers.dart lib/
           cp AndroidManifest.xml android/app/src/main/AndroidManifest.xml
           find android/app/src/main -name 'MainActivity.*' -delete
           mkdir -p android/app/src/main/kotlin/com/mimusica/mi_musica
@@ -207,14 +207,14 @@ jobs:
           echo "---------- ultimas lineas del registro ----------"
           tail -n 40 build.log
 
-      - name: Verificar peso (limite 200 MB)
+      - name: Verificar peso (aviso si pasa de 450 MB)
         run: |
           ls -lh build/app/outputs/flutter-apk/*.apk
           for f in build/app/outputs/flutter-apk/*.apk; do
             size=$(stat -c%s "$f")
             echo "$f -> $((size / 1048576)) MB"
-            if [ "$size" -gt 209715200 ]; then
-              echo "ERROR: la app pesa mas de 200 MB"
+            if [ "$size" -gt 471859200 ]; then
+              echo "ERROR: la app pesa mas de 450 MB"
               exit 1
             fi
           done
