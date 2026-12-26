@@ -200,6 +200,7 @@ jobs:
             echo "Paquete ZIP usado:"; ls -1 *.zip 2>/dev/null || echo "(no hay ZIP en el repositorio)"
             echo ""
             grep -nE "\.dart:[0-9]+:[0-9]+" build.log | head -25 || true
+            grep -nE "^e: |\.kt:[0-9]+" build.log | head -15 || true
             echo ""
             grep -nE "Error:|error:|Exception" build.log | head -15 || true
             echo '```'
